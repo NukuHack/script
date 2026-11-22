@@ -140,6 +140,7 @@ add_to_path_if_exists "$HOME/Desktop/script/shell"
 add_to_path_if_exists "$HOME/Desktop/script/python"
 add_to_path_if_exists "$HOME/bin"
 add_to_path_if_exists "/usr/bin"
+add_to_path_if_exists "$HOME/.bend/bin"
 add_to_path_if_exists "$HOME/.local/share/flatpak/exports/bin"
 add_to_path_if_exists "/var/lib/flatpak/exports/bin"
 

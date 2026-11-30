@@ -95,6 +95,7 @@ setup_elte_local() {
 # ---------------------------------------------------------------------------
 setup_other_user() {
     echo "You are not $neptun_code, some bash paths are left alone"
+    export TERMINAL="ghostty"
 }
 
 # ---------------------------------------------------------------------------

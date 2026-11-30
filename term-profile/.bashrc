@@ -58,7 +58,7 @@ alias desk='cd ~/Desktop'
 alias idea="/opt/idea/bin/idea"
 alias du-l='du -sh -- * .[!.]* 2>/dev/null | sort -h'
 alias df-l='df -lha'
-alias re-source="source ~/.bash_profile"
+alias re-source="source ~/.bashrc"
 alias re-source-f="exec bash -l"
 
 alias webp2='~/.local/share/wp2conv/target/release/wp2conv'

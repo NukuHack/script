@@ -79,9 +79,11 @@ alias gst='git status'
 alias gpf='git fetch origin && git reset --hard @{u}'
 alias ga='git add'
 alias gps='git push'
+alias gpsf='git push --force'
 alias gf='git fetch'
 alias gd='git diff'
 alias gc='git commit'
+alias gca='git commit --amend'
 alias gch='git checkout'
 
 export HISTCONTROL=erasedups:ignorespace

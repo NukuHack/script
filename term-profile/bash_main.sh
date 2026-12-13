@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # first loaded stuff
 
 # --- Functions (defined here so .bashrc can use them once sourced below) ---

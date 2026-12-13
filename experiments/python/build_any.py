@@ -30,6 +30,11 @@ try:
 except ImportError:
     from distutils.spawn import find_executable
 
+try:
+    input_ = raw_input
+except NameError:  # python3
+    input_ = input
+
 IS_WINDOWS = platform.system() == 'Windows'
 
 
@@ -197,10 +202,7 @@ def manual_build(src, prefix):
         Enter the shell command to build and install.
         Or leave blank to abort.
     '''.format(src, prefix)))
-    try:
-        cmd = raw_input('Build command> ').strip()
-    except NameError:
-        cmd = input('Build command> ').strip()
+    cmd = input_('Build command> ').strip()
     if not cmd:
         return None
     try:
@@ -209,10 +211,7 @@ def manual_build(src, prefix):
         err('Manual build failed: ' + str(exc))
         return None
     try:
-        if sys.version_info[0] < 3:
-            path = raw_input('Path to resulting binary> ').strip()
-        else:
-            path = input('Path to resulting binary> ').strip()
+        path = input_('Path to resulting binary> ').strip()
     except EOFError:
         return None
     if not path:

@@ -58,7 +58,6 @@ tests/           tests for the active tools + manifest/installer sanity
 | `macro` | Repeat click/key, toggled by Caps Lock |
 | `make-system-backup` | Backup/restore for Fedora-family systems |
 | `sshddd` | SaSSHimi SOCKS5 proxy through SSH |
-| `docx_merger` | Merge 2 docx files in the browser (`experiments/html/`) |
 
 Experiments and broken stuff (`music`, `keyboard_to_mouse`, …) are listed
 by `install.py list` — broken means labeled, not deleted.

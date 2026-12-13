@@ -159,13 +159,6 @@ status = "active"
 description = "One-shot setup for a SaSSHimi SOCKS5 proxy through SSH"
 
 [[script]]
-name = "docx_merger"
-path = "experiments/html/docx_merger.html"
-kind = "html"
-status = "active"
-description = "Merge 2 docx files (just append), in the browser"
-
-[[script]]
 name = "term-profile"
 path = "term-profile"
 kind = "profile"

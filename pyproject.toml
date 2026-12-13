@@ -1,0 +1,12 @@
+# Not a package: this file only carries tool configuration.
+# Scripts declare their own dependencies inline (PEP 723) or in scripts.toml.
+
+[tool.ruff]
+target-version = "py39"
+# The ELTE tools keep py2.7 compatibility shims on purpose.
+exclude = ["tools/python/elteui", "learn"]
+
+[tool.ruff.lint]
+# Critical pyflakes only: syntax errors, undefined names, bad format strings.
+# This is a toolbox, not a style contest.
+select = ["E9", "F63", "F7", "F82"]

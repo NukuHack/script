@@ -461,7 +461,8 @@ def main(argv=None):
             "      split it into pieces and backgrounded this command (which\n"
             "      is also why Ctrl+C didn't stop it). Always quote the URL:\n"
             "\n"
-            "          {} 'https://.../file.zip?a=1&b=2'",
+            "          {} 'https://.../file.zip?a=1&b=2'".format(
+                os.path.basename(sys.argv[0]) or "download"),
             err=True,
         )
 

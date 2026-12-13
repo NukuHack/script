@@ -1,0 +1,281 @@
+# Manifest for every script in this repo: the single source of truth for
+# install.py (list / doctor / install) and the README table.
+#
+# status:   active     - used, install.py installs it by default
+#           experiment - works-ish / game / toy, installed only with --all
+#           broken     - known broken, kept for reference
+#           learn      - learning exercises, never installed
+# kind:     python | shell | html | profile | library
+# deps:     pip package names (also declared inline via PEP 723 where set)
+# imports:  import names if they differ from the pip name
+# commands: external programs that must be on PATH
+
+# ---------------------------------------------------------------- active ---
+
+[[script]]
+name = "download"
+path = "tools/python/download.py"
+kind = "python"
+status = "active"
+description = "Resumable downloader (wget --continue, retries, partial-file adoption)"
+commands = ["wget"]
+
+[[script]]
+name = "cbuild"
+path = "tools/python/cbuild.py"
+kind = "python"
+status = "active"
+description = "Merge C/C++ sources into one translation unit, compile, run (i hate headers)"
+
+[[script]]
+name = "canvas"
+path = "tools/python/canvas.py"
+kind = "python"
+status = "active"
+description = "Terminal client for canvas.elte.hu (py2.7/3, stdlib only, uses elteui)"
+
+[[script]]
+name = "progenv"
+path = "tools/python/progenv.py"
+kind = "python"
+status = "active"
+description = "Terminal browser + submitter for progenv.inf.elte.hu (uses elteui)"
+
+[[script]]
+name = "tms"
+path = "tools/python/tms.py"
+kind = "python"
+status = "active"
+description = "Terminal client for tms.inf.elte.hu (uses elteui)"
+
+[[script]]
+name = "elteui"
+path = "tools/python/elteui"
+kind = "library"
+status = "active"
+description = "Shared library for canvas / progenv / tms (rendering, Site token/cookie store)"
+
+[[script]]
+name = "apidisco"
+path = "tools/python/apidisco.py"
+kind = "python"
+status = "active"
+description = "Passive API endpoint discovery for a web page / HAR"
+deps = []
+optional_deps = ["playwright"]
+
+[[script]]
+name = "har_breakdown"
+path = "tools/python/har_breakdown.py"
+kind = "python"
+status = "active"
+description = "Where a HAR file's size and entry count actually went"
+
+[[script]]
+name = "pdf2md"
+path = "tools/python/pdf2md.py"
+kind = "python"
+status = "active"
+description = "TeX/Computer-Modern PDF -> Markdown with LaTeX math (per-glyph geometry)"
+deps = ["pymupdf"]
+
+[[script]]
+name = "tailog"
+path = "tools/python/tailog.py"
+kind = "python"
+status = "active"
+description = "Run a command, freeze its log shortly after a trigger line"
+
+[[script]]
+name = "img_saver"
+path = "tools/python/img_saver.py"
+kind = "python"
+status = "active"
+description = "Save clipboard images with sequential naming (GUI + headless mode)"
+deps = ["PyQt5"]
+
+[[script]]
+name = "build"
+path = "tools/shell/build"
+kind = "shell"
+status = "active"
+description = "Rust build/run helper (fmt, clippy, test, wasm, miri...)"
+
+[[script]]
+name = "openr"
+path = "tools/shell/openr"
+kind = "shell"
+status = "active"
+description = "OpenRouter chat via chat.sh, keys loaded relative to the script"
+commands = ["curl", "jq"]
+
+[[script]]
+name = "chat"
+path = "tools/shell/chat.sh"
+kind = "shell"
+status = "active"
+description = "OpenRouter chat completions from the terminal (used by openr)"
+commands = ["curl", "jq"]
+
+[[script]]
+name = "combine"
+path = "tools/shell/combine"
+kind = "shell"
+status = "active"
+description = "Combine files/folders into one txt with a filterable expression"
+
+[[script]]
+name = "cleanup"
+path = "tools/shell/cleanup"
+kind = "shell"
+status = "active"
+description = "Clean out old files"
+
+[[script]]
+name = "csharp_install"
+path = "tools/shell/csharp_install"
+kind = "shell"
+status = "active"
+description = "Install the .NET SDK into /tmp to dodge AFS quota limits"
+
+[[script]]
+name = "macro"
+path = "tools/shell/macro"
+kind = "shell"
+status = "active"
+description = "Repeat a mouse click / key press, toggled by Caps Lock (Linux)"
+
+[[script]]
+name = "make-system-backup"
+path = "tools/shell/make-system-backup.sh"
+kind = "shell"
+status = "active"
+description = "Safer backup / restore for Fedora-family (dnf/rpm) systems"
+
+[[script]]
+name = "sshddd"
+path = "tools/shell/sshddd.sh"
+kind = "shell"
+status = "active"
+description = "One-shot setup for a SaSSHimi SOCKS5 proxy through SSH"
+
+[[script]]
+name = "docx_merger"
+path = "experiments/html/docx_merger.html"
+kind = "html"
+status = "active"
+description = "Merge 2 docx files (just append), in the browser"
+
+[[script]]
+name = "term-profile"
+path = "term-profile"
+kind = "profile"
+status = "active"
+description = "Terminal profile I source on a new machine (.bashrc, bash_main.sh, elte.sh)"
+
+# ------------------------------------------------------------ experiments ---
+
+[[script]]
+name = "ai"
+path = "experiments/python/ai/ai.py"
+kind = "python"
+status = "experiment"
+description = "Hugging Face chat completion CLI"
+deps = ["huggingface-hub"]
+imports = ["huggingface_hub"]
+
+[[script]]
+name = "ai-server"
+path = "experiments/python/ai/server.py"
+kind = "python"
+status = "experiment"
+description = "Hugging Face chat HTTP server"
+deps = ["huggingface-hub"]
+imports = ["huggingface_hub"]
+
+[[script]]
+name = "bitburner"
+path = "experiments/python/bitburner.py"
+kind = "python"
+status = "experiment"
+description = "Bitburner Remote API sync tool, CLI + GUI (for a game)"
+deps = ["websockets"]
+
+[[script]]
+name = "build_any"
+path = "experiments/python/build_any.py"
+kind = "python"
+status = "experiment"
+description = "(test) General builder for repos and such"
+
+[[script]]
+name = "img_viewer"
+path = "experiments/python/img_viewer.py"
+kind = "python"
+status = "experiment"
+description = "Flip through images, bright-area highlighter"
+deps = ["PyQt5", "opencv-python", "numpy"]
+imports = ["PyQt5", "cv2", "numpy"]
+
+[[script]]
+name = "mc_server"
+path = "experiments/python/mc_server.py"
+kind = "python"
+status = "experiment"
+description = "All-in-one Minecraft client/launcher for a server (for a game)"
+commands = ["java", "node", "npm"]
+
+[[script]]
+name = "memory_check"
+path = "experiments/python/memory_check.py"
+kind = "python"
+status = "experiment"
+description = "Check a process's used memory (GUI monitor)"
+deps = ["PyQt5", "psutil"]
+
+[[script]]
+name = "screen"
+path = "experiments/python/screen.py"
+kind = "python"
+status = "experiment"
+description = "See what changed on your screen"
+deps = ["Pillow", "matplotlib", "mss", "numpy", "pynput"]
+imports = ["PIL", "matplotlib", "mss", "numpy", "pynput"]
+
+[[script]]
+name = "shape_draw"
+path = "experiments/python/shape_draw.py"
+kind = "python"
+status = "experiment"
+description = "Draw shapes with your cursor (over SSH)"
+
+[[script]]
+name = "shapez2-visualizer"
+path = "experiments/html/shapez2-visualizer.html"
+kind = "html"
+status = "experiment"
+description = "Basic shape visualizer (for a game)"
+
+[[script]]
+name = "music"
+path = "experiments/python/music.py"
+kind = "python"
+status = "broken"
+description = "Download/stream audio from YouTube (broken)"
+
+[[script]]
+name = "keyboard_to_mouse"
+path = "experiments/python/keyboard_to_mouse.py"
+kind = "python"
+status = "broken"
+description = "Arrow keys -> mouse move, PageUp/Down -> clicks (kinda broken)"
+deps = ["pynput"]
+
+# ------------------------------------------------------------------ learn ---
+
+[[script]]
+name = "learn"
+path = "learn"
+kind = "python"
+status = "learn"
+description = "Python basics: basic, calculator, math, timer"

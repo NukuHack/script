@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#   "pynput",
+# ]
+# ///
 """
 Arrow keys -> mouse move, PageUp -> left click, PageDown -> right click.
 

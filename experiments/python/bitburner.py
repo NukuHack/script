@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#   "websockets",
+# ]
+# ///
 """
 Bitburner Remote API sync tool -- combined CLI + GUI version.
 

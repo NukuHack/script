@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#   "PyQt5",
+# ]
+# ///
 """
 Image Display & Save Utility
 =============================

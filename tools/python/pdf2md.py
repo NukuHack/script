@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#   "pymupdf",
+# ]
+# ///
 """pdf2md.py - TeX/Computer-Modern PDF -> Markdown with LaTeX math.
 Rebuilds Hungarian accents, sub/superscripts, fractions, roots, sums, matrices
 from per-glyph geometry (PyMuPDF). Usage: pdf2md.py in.pdf out.md [first last]"""

@@ -136,8 +136,13 @@ add_to_path_if_exists "$HOME/.bun/bin"
 add_to_path_if_exists "$HOME/Desktop"
 add_to_path_if_exists "$HOME/.local/bin"
 add_to_path_if_exists "$HOME/.local/script"
-add_to_path_if_exists "$HOME/Desktop/script/shell"
-add_to_path_if_exists "$HOME/Desktop/script/python"
+# script repo (wherever it is cloned): active tools on PATH.
+# Bare names (download, cbuild, ...) come from `install.py install`
+# shims in ~/.local/bin; these folders give the shell tools and *.py.
+add_to_path_if_exists "$HOME/.local/script/tools/shell"
+add_to_path_if_exists "$HOME/.local/script/tools/python"
+add_to_path_if_exists "$HOME/Desktop/script/tools/shell"
+add_to_path_if_exists "$HOME/Desktop/script/tools/python"
 add_to_path_if_exists "$HOME/bin"
 add_to_path_if_exists "/usr/bin"
 add_to_path_if_exists "$HOME/.bend/bin"

@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # progenv: terminal browser + submitter for https://progenv.inf.elte.hu
 # python 2.7 / 3, stdlib only. Run it; it asks for login when needed.

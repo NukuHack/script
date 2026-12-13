@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # tms: terminal client for https://tms.inf.elte.hu  (python 2.7 / 3, stdlib only)
 # Keeps its token in elteui/tmp/tms/token (override: TMS_TOKEN_FILE, e.g. to share it with tms.sh).

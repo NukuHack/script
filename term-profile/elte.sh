@@ -58,10 +58,10 @@ setup_elte_ssh() {
         echo "Hello you Elte student! (over SSH)"
 
         if [ "$pandora" == "$(hostname)" ] || [ "$(uname -m)" == "i686" ]; then
-            add_to_path_if_exists "$HOME/.local/bin/i686:$PATH"
+            add_to_path_if_exists "$HOME/.local/bin/i686"
             echo "You are on 32bit cpu !Awful!"
         else
-            add_to_path_if_exists "$HOME/.local/bin/x86_64:$PATH"
+            add_to_path_if_exists "$HOME/.local/bin/x86_64"
         fi
 
         # Enable mesg in ELTE session(s).

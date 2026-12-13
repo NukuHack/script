@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # canvas: terminal client for https://canvas.elte.hu  (python 2.7 / 3, stdlib only)
 # Logs in through the ELTE IdP (Neptun login, SAML) and keeps the session cookies in

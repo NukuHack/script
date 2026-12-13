@@ -1,3 +1,13 @@
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#   "Pillow",
+#   "matplotlib",
+#   "mss",
+#   "numpy",
+#   "pynput",
+# ]
+# ///
 """
 Screen Change Detector
 ======================

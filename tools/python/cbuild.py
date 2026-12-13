@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 """
 cbuild.py -- merge C/C++ sources into ONE translation unit, compile it, run it.
 

@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = [
+#   "PyQt5",
+#   "opencv-python",
+#   "numpy",
+# ]
+# ///
 """
 Image Viewer with Bright-Area Highlighter
 ==========================================

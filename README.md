@@ -22,7 +22,7 @@ dependencies declare them inline (PEP 723), so with
 and fetch their own deps; without uv, `doctor` tells you what's missing.
 
 [`scripts.toml`](scripts.toml) is the manifest: every script, its status
-(`active` / `experiment` / `broken` / `learn`), dependencies and external
+(`active` / `experiment` / `broken`), dependencies and external
 commands. If it's not in the manifest, it doesn't exist.
 
 ## Layout
@@ -31,7 +31,6 @@ commands. If it's not in the manifest, it doesn't exist.
 tools/python/    active Python tools (+ elteui/, their shared library)
 tools/shell/     active shell tools
 experiments/     games, toys, GUI things, html one-offs — labeled, not deleted
-learn/           Python basics
 term-profile/    the terminal profile I source on a new machine
 templates/       docs I copy into new repos at git init time
 tests/           tests for the active tools + manifest/installer sanity

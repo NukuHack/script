@@ -4,7 +4,6 @@
 # status:   active     - used, install.py installs it by default
 #           experiment - works-ish / game / toy, installed only with --all
 #           broken     - known broken, kept for reference
-#           learn      - learning exercises, never installed
 # kind:     python | shell | html | profile | library
 # deps:     pip package names (also declared inline via PEP 723 where set)
 # imports:  import names if they differ from the pip name
@@ -270,12 +269,3 @@ kind = "python"
 status = "broken"
 description = "Arrow keys -> mouse move, PageUp/Down -> clicks (kinda broken)"
 deps = ["pynput"]
-
-# ------------------------------------------------------------------ learn ---
-
-[[script]]
-name = "learn"
-path = "learn"
-kind = "python"
-status = "learn"
-description = "Python basics: basic, calculator, math, timer"

@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Every Python file parses
-        run: python -m compileall -q install.py tools experiments learn tests
+        run: python -m compileall -q install.py tools experiments tests
       - name: Ruff (critical pyflakes only)
         run: |
           pip install ruff

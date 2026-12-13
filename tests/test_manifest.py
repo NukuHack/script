@@ -60,7 +60,7 @@ class TestInstaller(unittest.TestCase):
         self.assertIn(install.MARKER, shim)
         self.assertIn(str(download.full_path), shim)
 
-    def test_broken_and_learn_are_never_installed_by_default(self):
+    def test_broken_is_never_installed_by_default(self):
         class Args:
             only = None
             all = True

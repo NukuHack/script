@@ -553,6 +553,24 @@ EOF
 # Backup
 # ============================================================================
 
+# Escape a literal path for use in a tar --exclude pattern. Without this,
+# glob characters in the output path (a[b], a*b, a?b) turn the pattern
+# into a wildcard that may not match the directory it must exclude.
+tar_escape() {
+  local s="$1"
+  s=${s//\\/\\\\}
+  s=${s//\*/\\*}
+  s=${s//\?/\\?}
+  s=${s//\[/\\[}
+  printf '%s' "$s"
+}
+
+# Print $1 relative to $2 if $1 lives under $2, else print nothing.
+rel_under() {
+  [[ "$1" == "$2"/* ]] && printf '%s' "${1#"$2"/}"
+  return 0
+}
+
 do_backup() {
   log_step "BACKUP"
 
@@ -580,8 +598,17 @@ do_backup() {
   fi
   mkdir -p "$outdir" || { log_err "Cannot create $outdir"; return 1; }
   # Canonicalize so the self-exclusion below can compare paths reliably.
+  # Keep BOTH the logical and physical forms: if the output dir is given
+  # through a symlink (~/backup-link -> ~/.config/backup) or by its
+  # physical path (/var/home/... where $HOME is /home/...), the logical
+  # form alone does not match the paths tar actually walks, and the
+  # self-exclusion silently misses -- the self-eating tar returns.
+  local outdir_phys home_phys
   outdir="$(cd "$outdir" && pwd)" || { log_err "Cannot resolve $outdir"; return 1; }
-  if [[ "$outdir" == "/" || "$outdir" == "$REAL_HOME" ]]; then
+  outdir_phys="$(cd "$outdir" && pwd -P)" || outdir_phys="$outdir"
+  home_phys="$(cd "$REAL_HOME" 2>/dev/null && pwd -P)" || home_phys="$REAL_HOME"
+  if [[ "$outdir" == "/" || "$outdir_phys" == "/" \
+     || "$outdir" == "$REAL_HOME" || "$outdir_phys" == "$home_phys" ]]; then
     log_err "Output directory must not be / or your home itself: $outdir"
     log_err "Pick a subdirectory, e.g. $default_out"
     return 1
@@ -594,9 +621,24 @@ do_backup() {
   # Self-exclusion: the output dir (default: inside $HOME) must never be
   # archived by its own backup. Without this, the home/dotfiles tar reads
   # .staging/<archive> while writing it -- infinite growth, full disk.
-  # Every tar below gets the exclude form matching its -C root.
-  local out_rel_root="${outdir#/}" out_rel_home=""
-  [[ "$outdir" == "$REAL_HOME"/* ]] && out_rel_home="${outdir#"$REAL_HOME"/}"
+  # Every tar below gets the exclude form matching its -C root, in both
+  # logical and physical spellings, glob-escaped (see tar_escape).
+  local home_base; home_base="$(basename "$REAL_HOME")"
+  local OUT_EXCL_ROOT=() OUT_EXCL_HOME=() OUT_EXCL_HOME_ARCHIVE=()
+  local form rel
+  for form in "$outdir" "$outdir_phys"; do
+    OUT_EXCL_ROOT+=("--exclude=$(tar_escape "${form#/}")")
+  done
+  # Relative-to-home forms: logical outdir under logical home, physical
+  # outdir under physical home, and the cross spellings.
+  for rel in "$(rel_under "$outdir" "$REAL_HOME")" \
+             "$(rel_under "$outdir_phys" "$home_phys")" \
+             "$(rel_under "$outdir" "$home_phys")" \
+             "$(rel_under "$outdir_phys" "$REAL_HOME")"; do
+    [[ -z "$rel" ]] && continue
+    OUT_EXCL_HOME+=("--exclude=$(tar_escape "$rel")")
+    OUT_EXCL_HOME_ARCHIVE+=("--exclude=$(tar_escape "$home_base/$rel")")
+  done
 
   log_info "Output:  $outdir"
   log_info "Staging: $stage"
@@ -636,8 +678,8 @@ do_backup() {
     done
   fi
 
-  local excl=("--exclude=etc/ssh/ssh_host_*" "--exclude=$out_rel_root")
-  [[ $EX_SSH_HOST -eq 1 ]] && excl=("--exclude=$out_rel_root")
+  local excl=("--exclude=etc/ssh/ssh_host_*" "${OUT_EXCL_ROOT[@]}")
+  [[ $EX_SSH_HOST -eq 1 ]] && excl=("${OUT_EXCL_ROOT[@]}")
 
   tar --create --gzip --ignore-failed-read \
       --acls --xattrs --xattrs-include='*' \
@@ -775,9 +817,7 @@ do_backup() {
     # Project build dirs (target/, node_modules/) are NOT excluded --
     # tar patterns can't tell them from real data -- so expect them in
     # the archive size, or clean them before backing up.
-    local home_base; home_base="$(basename "$REAL_HOME")"
-    local home_excl=()
-    [[ -n "$out_rel_home" ]] && home_excl=("--exclude=$home_base/$out_rel_home")
+    local home_excl=("${OUT_EXCL_HOME_ARCHIVE[@]}")
     tar --create --xz --one-file-system \
         --acls --xattrs --xattrs-include='*' \
         "${home_excl[@]}" \
@@ -817,8 +857,7 @@ do_backup() {
       fi
     done
     if [[ ${#df_args[@]} -gt 0 ]]; then
-      local df_excl=()
-      [[ -n "$out_rel_home" ]] && df_excl=("--exclude=$out_rel_home")
+      local df_excl=("${OUT_EXCL_HOME[@]}")
       tar --create --gzip "${df_excl[@]}" \
           -f "$stage/dotfiles.tar.gz" -C "$REAL_HOME" "${df_args[@]}"
       [[ $? -eq 0 ]] && log_ok "dotfiles.tar.gz: $(du -h "$stage/dotfiles.tar.gz" | cut -f1)"
@@ -828,8 +867,7 @@ do_backup() {
   fi
 
   if [[ $EX_SSH_USER -eq 1 && -d "$REAL_HOME/.ssh" ]]; then
-    local ssh_excl=()
-    [[ -n "$out_rel_home" ]] && ssh_excl=("--exclude=$out_rel_home")
+    local ssh_excl=("${OUT_EXCL_HOME[@]}")
     tar --create --gzip "${ssh_excl[@]}" \
         -f "$stage/user-ssh.tar.gz" -C "$REAL_HOME" .ssh
     [[ $? -eq 0 ]] && log_ok "user-ssh.tar.gz: $(du -h "$stage/user-ssh.tar.gz" | cut -f1)"
@@ -848,7 +886,7 @@ do_backup() {
       [[ -d "$d" ]] || continue
       local name="container-$(basename "$d").tar.xz"
       log_info "Archiving $d ..."
-      tar --create --xz --one-file-system --exclude="$out_rel_root" \
+      tar --create --xz --one-file-system "${OUT_EXCL_ROOT[@]}" \
           -f "$stage/$name" -C / "${d#/}"
       [[ $? -ne 0 ]] && log_warn "$name may be incomplete"
     done

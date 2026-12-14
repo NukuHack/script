@@ -713,7 +713,12 @@ do_backup() {
     local out="$1"; shift
     local label="$1"; shift
     if command -v "$1" >/dev/null 2>&1; then
-      runuser -u "$REAL_USER" -- "$@" >"$stage/lists/$out" 2>&1 \
+      # Point at the user's session bus / runtime dir, or systemctl --user
+      # and gnome-extensions fail under runuser (no XDG_RUNTIME_DIR).
+      runuser -u "$REAL_USER" -- env \
+        XDG_RUNTIME_DIR="/run/user/$REAL_UID" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$REAL_UID/bus" \
+        "$@" >"$stage/lists/$out" 2>&1 \
         && log_info "  [ok]   $label" \
         || log_warn "  [warn] $label (nonzero exit)"
     else
@@ -754,17 +759,17 @@ do_backup() {
   capture_as_user vscode-extensions.txt "VS Code extensions" code --list-extensions
   capture_as_user dconf.ini             "dconf dump"        dconf dump /
   capture_as_user gnome-extensions.txt  "gnome extensions"  gnome-extensions list
-  capture_as_user user-crontab.txt      "user crontab"      crontab -l
+  capture_as_user user-crontab.txt      "user crontab"      sh -c 'crontab -l 2>/dev/null || echo "# no crontab"'
   capture_as_user systemctl-user.txt    "user units"        systemctl --user list-unit-files --state=enabled
 
   # Language toolchains: inventory only, reinstall on the new system.
   # (Backing up ~/.rustup/toolchains or ~/.cargo/registry is wasted space.)
   capture_as_user_shell rustup.txt       "rustup"       'rustup show; rustup toolchain list'
   capture_as_user_shell cargo-installed.txt "cargo bins" 'cargo install --list'
-  capture_as_user_shell pipx.txt         "pipx"         'pipx list'
-  capture_as_user_shell uv-tools.txt     "uv tools"     'uv tool list'
-  capture_as_user_shell npm-global.txt   "npm -g"       'npm list -g --depth=0'
-  capture_as_user_shell go-env.txt       "go env"       'go env GOPATH GOROOT GOVERSION'
+  capture_as_user_shell pipx.txt         "pipx"         'command -v pipx >/dev/null && pipx list || echo "# pipx: not installed"'
+  capture_as_user_shell uv-tools.txt     "uv tools"     'command -v uv >/dev/null && uv tool list || echo "# uv: not installed"'
+  capture_as_user_shell npm-global.txt   "npm -g"       'command -v npm >/dev/null && npm list -g --depth=0 || echo "# npm: not installed"'
+  capture_as_user_shell go-env.txt       "go env"       'command -v go >/dev/null && go env GOPATH GOROOT GOVERSION || echo "# go: not installed"'
 
   capture lsblk.txt               "block devices" lsblk -f -o NAME,FSTYPE,LABEL,UUID,MOUNTPOINT,SIZE
   capture fdisk.txt               "fdisk -l"      fdisk -l
@@ -777,7 +782,7 @@ do_backup() {
   capture btrfs-subvolumes.txt    "btrfs subvols" btrfs subvolume list /
   capture lvm.txt                 "lvm"           lvs -a -o lv_name,vg_name,lv_size,lv_attr
   capture alternatives.txt        "alternatives"  alternatives --list
-  capture usr-local.txt           "/usr/local"    ls -laR /usr/local/bin /usr/local/share/fonts
+  capture usr-local.txt           "/usr/local"    sh -c 'ls -la /usr/local/bin; ls -la /usr/local/share/fonts 2>/dev/null; true'
   capture lspci.txt               "pci+drivers"   lspci -k
   capture lsusb.txt               "usb"           lsusb
   capture lscpu.txt               "cpu"           lscpu
@@ -857,7 +862,26 @@ do_backup() {
       fi
     done
     if [[ ${#df_args[@]} -gt 0 ]]; then
-      local df_excl=("${OUT_EXCL_HOME[@]}")
+      # Show what is about to be archived and how big it is, so a large
+      # but finite dotfiles set is not mistaken for runaway growth.
+      log_info "Dotfiles to archive (largest last):"
+      ( cd "$REAL_HOME" && du -sh "${df_args[@]}" 2>/dev/null | sort -h | tail -8 ) \
+        | sed 's/^/    /' >&2
+      local df_excl=("${OUT_EXCL_HOME[@]}"
+        # Editor caches/state, not settings: workspaceStorage & History
+        # are the usual dotfiles-archive bloat (tens to hundreds of MB).
+        --exclude='.config/Code/User/workspaceStorage'
+        --exclude='.config/Code/User/globalStorage'
+        --exclude='.config/Code/User/History'
+        --exclude='.config/Code/User/Backups'
+        --exclude='.config/Cursor/User/workspaceStorage'
+        --exclude='.config/Cursor/User/globalStorage'
+        --exclude='.config/Cursor/User/History'
+        --exclude='.config/Cursor/User/Backups'
+        # Vim state, not config.
+        --exclude='.vim/undo'
+        --exclude='.vim/swap'
+        --exclude='.vim/backup')
       tar --create --gzip "${df_excl[@]}" \
           -f "$stage/dotfiles.tar.gz" -C "$REAL_HOME" "${df_args[@]}"
       [[ $? -eq 0 ]] && log_ok "dotfiles.tar.gz: $(du -h "$stage/dotfiles.tar.gz" | cut -f1)"

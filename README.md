@@ -9,6 +9,10 @@
 ```sh
 git clone https://github.com/NukuHack/script.git
 cd script
+. ./init.sh                  # shell profile first, no python needed:
+                             # writes ~/.bashrc + ~/.bash_profile stubs
+                             # pointing at term-profile/, then execs a
+                             # clean login bash (old session gone)
 python3 install.py list      # what is in here, and what's alive
 python3 install.py doctor    # what would actually run on this machine
 python3 install.py install   # shims for the active tools -> ~/.local/bin

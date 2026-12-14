@@ -94,7 +94,11 @@ setup_elte_local() {
 # Case 3: Any other user
 # ---------------------------------------------------------------------------
 setup_other_user() {
-    echo "You are not $neptun_code, some bash paths are left alone"
+    # Interactive only: bash also reads .bashrc for sshd-invoked
+    # non-interactive shells, where stdout must stay clean.
+    if [[ $- == *i* ]]; then
+        echo "You are not $neptun_code, some bash paths are left alone"
+    fi
     export TERMINAL="ghostty"
 }
 

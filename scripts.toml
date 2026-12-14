@@ -170,7 +170,7 @@ name = "term-profile"
 path = "term-profile"
 kind = "profile"
 status = "active"
-description = "Terminal profile I source on a new machine (.bashrc, bash_main.sh, elte.sh)"
+description = "Terminal profile for a new machine; init.sh bootstraps it (.bashrc, bash_main.sh, elte.sh)"
 
 # ------------------------------------------------------------ experiments ---
 

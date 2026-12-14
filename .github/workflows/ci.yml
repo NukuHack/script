@@ -19,7 +19,7 @@ jobs:
           pip install ruff
           ruff check .
       - name: Shell scripts pass shellcheck (errors only)
-        run: shellcheck --severity=error tools/shell/build tools/shell/chat.sh tools/shell/cleanup tools/shell/combine tools/shell/csharp_install tools/shell/macro tools/shell/make-system-backup.sh tools/shell/openr tools/shell/sshddd.sh term-profile/bash_main.sh term-profile/elte.sh
+        run: shellcheck --severity=error init.sh tools/shell/build tools/shell/chat.sh tools/shell/cleanup tools/shell/combine tools/shell/csharp_install tools/shell/macro tools/shell/make-system-backup.sh tools/shell/openr tools/shell/sshddd.sh term-profile/bash_main.sh term-profile/elte.sh
       - name: Tests
         run: python -m unittest discover -s tests -v
       - name: Manifest and installer agree with the tree

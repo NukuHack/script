@@ -1,5 +1,6 @@
 # .bashrc
-# This file assumes .bash_profile already loaded in scope.
+# Loaded via the generated ~/.bashrc and ~/.bash_profile stubs that
+# init.sh writes; both point here, so login and non-login shells agree.
 
 # Welcome message with system info (only in interactive sessions, so not in sftp)
 if [[ $- == *i* ]]; then
@@ -22,14 +23,13 @@ shopt -s expand_aliases
 # Uncomment the following line if you don't like systemctl's auto-paging feature:
 # export SYSTEMD_PAGER=
 
-# User specific aliases and functions
+# User specific aliases and functions. Explicit order, not a glob:
+# elte.sh uses add_to_path_if_exists from bash_main.sh, and a stray file
+# dropped in this folder should not execute on every shell.
 _here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for rc in "$_here"/*; do
-    [ -f "$rc" ] || continue
-    [ "$rc" = "$_here/.bashrc" ] && continue
-    . "$rc"
-done
-unset _here rc
+. "$_here/bash_main.sh"
+. "$_here/elte.sh"
+unset _here
 
 # Enable programmable completion features
 if ! shopt -oq posix; then

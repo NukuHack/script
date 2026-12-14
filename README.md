@@ -57,6 +57,7 @@ tests/           tests for the active tools + manifest/installer sanity
 | `csharp_install` | .NET SDK into /tmp, dodging AFS quota |
 | `macro` | Repeat click/key, toggled by Caps Lock |
 | `make-system-backup` | Backup/restore for Fedora-family systems |
+| `backup_tree` | HTML tree picker for make-system-backup (saved/partial/left-out) |
 | `sshddd` | SaSSHimi SOCKS5 proxy through SSH |
 
 Experiments and broken stuff (`music`, `keyboard_to_mouse`, …) are listed

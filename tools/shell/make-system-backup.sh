@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# system-backup.sh  v3
+# system-backup.sh  v3.1
 #
 # Safer backup / restore for Fedora-family (dnf/rpm) systems.
 #
@@ -24,6 +24,10 @@
 # Usage:
 #   sudo ./system-backup.sh                 # menu: backup or restore
 #   sudo ./system-backup.sh backup          # jump to backup
+#   sudo ./system-backup.sh backup --selection FILE
+#       Apply include/exclude lines (etc/..., var/..., home/...) exported
+#       by backup_tree.py's tree picker. Includes under home/ imply the
+#       dotfiles archive [3], containing exactly the selected home paths.
 #   sudo ./system-backup.sh restore         # jump to restore
 #
 # Logging tip (printed at startup as well):
@@ -37,7 +41,7 @@ set -uo pipefail
 # Constants
 # ============================================================================
 
-VERSION="3.0"
+VERSION="3.1"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 
 # Anything here that exists in the archive is restored as <path>.restored-NEW
@@ -54,6 +58,16 @@ CRITICAL_PATHS=(
 )
 
 ETC_CURATED=(
+  # Reference copies for migration: fstab/crypttab UUIDs and passwd/shadow
+  # are restored as .restored-NEW only (see CRITICAL_PATHS), never applied
+  # blindly -- but you want them on hand when the new disk has new UUIDs.
+  # Deliberately NOT here: etc/machine-id (regenerate on the new install;
+  # cloning it duplicates the machine identity).
+  "etc/fstab" "etc/crypttab"
+  "etc/passwd" "etc/group" "etc/shadow" "etc/gshadow"
+  "etc/sudoers" "etc/sudoers.d" "etc/pam.d"
+  "etc/nsswitch.conf" "etc/login.defs" "etc/default/useradd"
+  "etc/resolv.conf" "etc/localtime"
   "etc/yum.repos.d" "etc/dnf"
   "etc/NetworkManager/system-connections" "etc/NetworkManager/conf.d"
   "etc/NetworkManager/NetworkManager.conf"
@@ -81,6 +95,7 @@ ETC_CURATED=(
 
 DOTFILES_LIST=(
   ".bashrc" ".bash_profile" ".bash_aliases" ".profile" ".zshrc" ".inputrc"
+  ".bash_history" ".zsh_history"
   ".gitconfig" ".gitignore_global"
   ".vimrc" ".vim" ".emacs" ".emacs.d" ".tmux.conf" ".tmux"
   ".Xresources" ".Xdefaults" ".npmrc" ".gemrc" ".cargo/config.toml"
@@ -89,6 +104,18 @@ DOTFILES_LIST=(
   ".config/i3" ".config/sway" ".config/hypr"
   ".config/polybar" ".config/waybar" ".config/fontconfig"
   ".config/gtk-3.0" ".config/gtk-4.0" ".config/systemd/user"
+  ".config/mimeapps.list" ".config/autostart" ".config/environment.d"
+  ".config/user-dirs.dirs" ".config/user-dirs.locale"
+  # Editor settings (extensions are inventoried separately in lists/).
+  ".config/Code/User" ".config/Cursor/User" ".config/zed"
+  # Tool / service config. NOTE: .config/gh and .npmrc can hold tokens,
+  # and .gnupg holds private keys -- treat dotfiles.tar.gz as sensitive,
+  # same as user-ssh.tar.gz. Browser profiles are deliberately NOT here:
+  # they are huge, churn constantly, and sync/exports handle them better.
+  ".config/gh" ".gnupg"
+  ".config/containers" ".config/libvirt" ".config/docker"
+  ".local/share/fonts" ".local/share/applications"
+  ".local/share/flatpak/overrides"
 )
 
 # ============================================================================
@@ -464,6 +491,45 @@ parse_extras() {
   done
 }
 
+# --- Selection file (backup_tree.py export) ---------------------------------
+# Lines:  include <path> | exclude <path>   with path etc/... var/... home/...
+# Anything else (absolute, .., other roots) is rejected, never guessed at.
+SELECTION_FILE=""
+SEL_INCLUDES=()
+SEL_EXCLUDES=()
+
+parse_selection() {
+  [[ -z "$SELECTION_FILE" ]] && return 0
+  [[ -r "$SELECTION_FILE" ]] || { log_err "Selection file not readable: $SELECTION_FILE"; return 1; }
+  local verb path rest
+  while read -r verb path rest; do
+    case "$verb" in
+      ''|'#'*) continue ;;
+      include|exclude) ;;
+      *) log_warn "Selection: ignoring unknown verb '$verb'"; continue ;;
+    esac
+    case "$path" in
+      etc/*|var/*|home/*) ;;
+      *) log_warn "Selection: rejecting path '$path' (must be etc/, var/ or home/)"; continue ;;
+    esac
+    case "/$path/" in
+      */../*) log_warn "Selection: rejecting path '$path' (contains ..)"; continue ;;
+    esac
+    if [[ "$verb" == include ]]; then SEL_INCLUDES+=("$path"); else SEL_EXCLUDES+=("$path"); fi
+  done < "$SELECTION_FILE"
+  log_info "Selection: ${#SEL_INCLUDES[@]} include(s), ${#SEL_EXCLUDES[@]} exclude(s) from $SELECTION_FILE"
+  return 0
+}
+
+# True if $1 equals an exclude or lives under one.
+sel_excluded() {
+  local p="$1" e
+  for e in "${SEL_EXCLUDES[@]}"; do
+    [[ "$p" == "$e" || "$p" == "$e"/* ]] && return 0
+  done
+  return 1
+}
+
 show_extras_menu() {
   cat >&2 <<'EOF'
 
@@ -471,7 +537,7 @@ Optional extras — nothing is enabled unless you pick it:
 
   [1] SSH host keys        (WARNING: reusing host keys defeats their purpose)
   [2] ~/.ssh               (personal SSH keys & config — sensitive)
-  [3] Dotfiles             (small shell/editor/git/app config files)
+  [3] Dotfiles             (shell/editor/git/app config; incl. ~/.gnupg + gh tokens — sensitive)
   [4] Home directory       (full archive — can be very large)
   [5] Encrypt output       (age preferred, gpg fallback — OPT-IN ONLY)
   [6] SHA-256 checksums    (verified on restore before anything is written)
@@ -494,6 +560,16 @@ do_backup() {
   local extras
   extras="$(ask_str 'Selection (or none)')" || return 1
   parse_extras "$extras"
+  parse_selection || return 1
+  # A home/ include only makes sense inside the dotfiles archive.
+  local _inc
+  for _inc in "${SEL_INCLUDES[@]}"; do
+    if [[ "$_inc" == home/* && $EX_DOTFILES -eq 0 ]]; then
+      EX_DOTFILES=1
+      log_info "Selection includes home paths — dotfiles archive [3] enabled."
+      break
+    fi
+  done
 
   local default_out="$REAL_HOME/system-backup-$TIMESTAMP"
   local outdir
@@ -517,9 +593,32 @@ do_backup() {
   if [[ $EX_FULL_ETC -eq 1 ]]; then
     paths=("etc")
     log_warn "Full /etc selected — includes caches, machine-id, etc."
+    [[ ${#SEL_EXCLUDES[@]} -gt 0 ]] && \
+      log_warn "Selection excludes are IGNORED under full /etc [7]."
   else
     for p in "${ETC_CURATED[@]}"; do
-      [[ -e "/$p" ]] && paths+=("$p") || missing+=("$p")
+      if sel_excluded "$p"; then
+        log_info "Selection: excluding $p"
+      elif [[ -e "/$p" ]]; then
+        paths+=("$p")
+      else
+        missing+=("$p")
+      fi
+    done
+    # Selection includes under etc/ or var/ that are not already curated.
+    local inc already
+    for inc in "${SEL_INCLUDES[@]}"; do
+      [[ "$inc" == home/* ]] && continue
+      sel_excluded "$inc" && continue
+      already=0
+      for p in "${paths[@]}"; do [[ "$p" == "$inc" ]] && { already=1; break; }; done
+      [[ $already -eq 1 ]] && continue
+      if [[ -e "/$inc" ]]; then
+        paths+=("$inc")
+        log_info "Selection: including $inc"
+      else
+        log_warn "Selection: include $inc does not exist, skipping"
+      fi
     done
   fi
 
@@ -567,12 +666,24 @@ do_backup() {
     fi
   }
 
+  # Like capture_as_user, but through a login shell so user toolchains
+  # (rustup/cargo in ~/.cargo/bin, pipx, uv) are on PATH.
+  capture_as_user_shell() {
+    local out="$1"; shift
+    local label="$1"; shift
+    runuser -u "$REAL_USER" -- bash -lc "$1" >"$stage/lists/$out" 2>&1 \
+      && log_info "  [ok]   $label" \
+      || log_warn "  [warn] $label (nonzero exit / not installed)"
+  }
+
   if command -v dnf >/dev/null 2>&1; then
     capture dnf-installed.txt     "dnf installed"     dnf repoquery --installed --qf '%{name}\n'
     capture dnf-userinstalled.txt "dnf userinstalled" dnf repoquery --userinstalled --qf '%{name}\n'
     capture dnf-groups.txt        "dnf groups"        dnf group list --installed
     capture dnf-enabled-repos.txt "dnf repos enabled" dnf repolist --enabled
     capture dnf-repos-all.txt     "dnf repos all"     dnf repolist --all
+    capture dnf-copr.txt          "dnf copr"          dnf copr list
+    capture dnf-versionlock.txt   "dnf versionlock"   dnf versionlock list
   fi
   capture rpm-all.txt "rpm -qa" rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n'
 
@@ -581,22 +692,48 @@ do_backup() {
     capture flatpak-refs.txt     "flatpak refs"     flatpak list --app --columns=ref
     capture flatpak-apps.tsv     "flatpak detail"   flatpak list --app --columns=application,name,version,branch,origin
     capture flatpak-runtimes.tsv "flatpak runtimes" flatpak list --runtime --columns=application,version,branch,origin
-    capture flatpak-remotes.txt  "flatpak remotes"  flatpak remotes
+    capture flatpak-remotes.txt  "flatpak remotes"  flatpak remotes -d
   fi
 
   capture_as_user vscode-extensions.txt "VS Code extensions" code --list-extensions
   capture_as_user dconf.ini             "dconf dump"        dconf dump /
+  capture_as_user gnome-extensions.txt  "gnome extensions"  gnome-extensions list
+  capture_as_user user-crontab.txt      "user crontab"      crontab -l
+  capture_as_user systemctl-user.txt    "user units"        systemctl --user list-unit-files --state=enabled
+
+  # Language toolchains: inventory only, reinstall on the new system.
+  # (Backing up ~/.rustup/toolchains or ~/.cargo/registry is wasted space.)
+  capture_as_user_shell rustup.txt       "rustup"       'rustup show; rustup toolchain list'
+  capture_as_user_shell cargo-installed.txt "cargo bins" 'cargo install --list'
+  capture_as_user_shell pipx.txt         "pipx"         'pipx list'
+  capture_as_user_shell uv-tools.txt     "uv tools"     'uv tool list'
+  capture_as_user_shell npm-global.txt   "npm -g"       'npm list -g --depth=0'
+  capture_as_user_shell go-env.txt       "go env"       'go env GOPATH GOROOT GOVERSION'
 
   capture lsblk.txt               "block devices" lsblk -f -o NAME,FSTYPE,LABEL,UUID,MOUNTPOINT,SIZE
   capture fdisk.txt               "fdisk -l"      fdisk -l
+  capture blkid.txt               "blkid"         blkid
   capture df.txt                  "df -hT"        df -hT
   capture mount.txt               "mounts"        mount
   capture swapon.txt              "swap"          swapon --show
+  capture efibootmgr.txt          "efi boot"      efibootmgr -v
+  capture proc-cmdline.txt        "kernel cmdline" cat /proc/cmdline
+  capture btrfs-subvolumes.txt    "btrfs subvols" btrfs subvolume list /
+  capture lvm.txt                 "lvm"           lvs -a -o lv_name,vg_name,lv_size,lv_attr
+  capture alternatives.txt        "alternatives"  alternatives --list
+  capture usr-local.txt           "/usr/local"    ls -laR /usr/local/bin /usr/local/share/fonts
   capture lspci.txt               "pci+drivers"   lspci -k
   capture lsusb.txt               "usb"           lsusb
   capture lscpu.txt               "cpu"           lscpu
-  capture dmidecode.txt           "dmi"           dmidecode
+  # dmidecode deliberately NOT captured: full output leaks serial numbers
+  # and asset tags into an archive that gets copied around, for ~no
+  # migration value (lspci/lsusb/lscpu cover the driver checklist).
   capture nvidia-smi.txt          "nvidia-smi"    nvidia-smi
+  # Container/VM inventory (data itself is extra [8]; rootless podman data
+  # lives in ~/.local/share/containers, so it rides along with [4] home).
+  capture docker-images.txt       "docker images" docker images
+  capture podman-images.txt       "podman images" podman images
+  capture virsh-list.txt          "libvirt VMs"   virsh list --all
   capture mok-enrolled.txt        "mok enrolled"  mokutil --list-enrolled
   capture sestatus.txt            "selinux"       sestatus
   capture timedatectl.txt         "timedatectl"   timedatectl
@@ -620,18 +757,46 @@ do_backup() {
   # --- [C] Optional home / dotfiles / ssh / container / luks -----------------
   if [[ $EX_HOME -eq 1 && -d "$REAL_HOME" ]]; then
     log_info "Archiving home ($(du -sh "$REAL_HOME" 2>/dev/null | cut -f1)) ..."
+    # Exclude regenerable bulk: caches, trash, and toolchain registries.
+    # Project build dirs (target/, node_modules/) are NOT excluded --
+    # tar patterns can't tell them from real data -- so expect them in
+    # the archive size, or clean them before backing up.
+    local home_base; home_base="$(basename "$REAL_HOME")"
     tar --create --xz --one-file-system \
         --acls --xattrs --xattrs-include='*' \
+        --exclude="$home_base/.cache" \
+        --exclude="$home_base/.local/share/Trash" \
+        --exclude="$home_base/.cargo/registry" \
+        --exclude="$home_base/.cargo/git" \
+        --exclude="$home_base/.rustup/downloads" \
+        --exclude="$home_base/.rustup/tmp" \
+        --exclude="$home_base/.npm/_cacache" \
         -f "$stage/home.tar.xz" \
-        -C "$(dirname "$REAL_HOME")" "$(basename "$REAL_HOME")"
+        -C "$(dirname "$REAL_HOME")" "$home_base"
     [[ $? -ne 0 ]] && log_warn "home.tar.xz may be incomplete (tar nonzero)"
     [[ -s "$stage/home.tar.xz" ]] && log_ok "home.tar.xz: $(du -h "$stage/home.tar.xz" | cut -f1)"
   fi
 
   if [[ $EX_DOTFILES -eq 1 ]]; then
-    local df_args=() d
+    local df_args=() d inc rel already
     for d in "${DOTFILES_LIST[@]}"; do
+      sel_excluded "home/$d" && continue
       [[ -e "$REAL_HOME/$d" ]] && df_args+=("$d")
+    done
+    # Selection includes under home/ beyond the dotfiles list.
+    for inc in "${SEL_INCLUDES[@]}"; do
+      [[ "$inc" == home/* ]] || continue
+      rel="${inc#home/}"
+      sel_excluded "$inc" && continue
+      already=0
+      for d in "${df_args[@]}"; do [[ "$d" == "$rel" ]] && { already=1; break; }; done
+      [[ $already -eq 1 ]] && continue
+      if [[ -e "$REAL_HOME/$rel" ]]; then
+        df_args+=("$rel")
+        log_info "Selection: including home/$rel in dotfiles archive"
+      else
+        log_warn "Selection: include $inc does not exist, skipping"
+      fi
     done
     if [[ ${#df_args[@]} -gt 0 ]]; then
       tar --create --gzip -f "$stage/dotfiles.tar.gz" -C "$REAL_HOME" "${df_args[@]}"
@@ -770,6 +935,8 @@ EOF
   [[ $EX_CONTAINER -eq 0 ]] && echo "  Container/VM data (/var/lib/docker, /var/lib/libvirt) — re-run with [8]." >&2
   [[ $EX_LUKS      -eq 0 ]] && echo "  LUKS headers — re-run with [9] and write to a DIFFERENT disk." >&2
   echo "  Installed software binaries — only package NAME lists are saved; reinstall via dnf/flatpak." >&2
+  echo "  Browser profiles — use browser sync/export; profiles are not archived." >&2
+  echo "  Rootless podman data (~/.local/share/containers) — only with [4] home." >&2
   echo >&2
   echo "  Designed to pair with a FRESH REINSTALL of the SAME Fedora" >&2
   echo "  version. This is a config+inventory backup, NOT a system image." >&2
@@ -830,7 +997,7 @@ restore_etc_tree() {
 
   # Second pass: everything else, using safe_write.
   log_info "Non-critical paths (policy=$policy):"
-  local -i mods=0 creates=0 fails=0
+  local -i fails=0
   while IFS= read -r f; do
     rel="${f#./}"
     is_critical_path "$rel" && continue
@@ -847,7 +1014,10 @@ restore_etc_tree() {
     fi
   done < <(cd "$tmp" && find . -type f)
 
-  log_info "Non-critical summary: $mods modified, $creates created, $fails failed/skipped"
+  log_info "Non-critical summary: $fails failed/skipped (see journal for the rest)"
+  # cp -a does not reliably carry SELinux contexts onto a fresh install.
+  log_warn "If SELinux is enforcing, relabel restored paths:"
+  log_warn "    sudo restorecon -Rv /etc"
   return $worst
 }
 
@@ -944,6 +1114,7 @@ ${C_DIM}Transaction journal: $TXN_JOURNAL${C_RST}
   [7] Restore dconf + VS Code extensions
   [8] Restore home directory (merge / replace / alternate)
   [9] Show hardware + driver checklist
+  [10] Restore dotfiles + ~/.ssh (skip files that already exist)
   [R] Review transaction journal (dry-run listing)
   [U] Undo — roll back EVERYTHING done so far
   [0] Finish (commit transaction)
@@ -1116,6 +1287,32 @@ EOF
         fi
         ;;
 
+      10)
+        # Dotfiles/ssh were backup extras [3]/[2] with no restore path
+        # before; merge-skip-existing keeps this creation-only (safe),
+        # same invariant as the rest of restore.
+        local restored_any=0
+        if [[ -f "$dir/dotfiles.tar.gz" ]] && ask_yn "Restore dotfiles into $REAL_HOME (skip existing)?" n; then
+          tar -xzf "$dir/dotfiles.tar.gz" -C "$REAL_HOME" --skip-old-files \
+            && { chown -R "$REAL_UID:$REAL_GID" "$REAL_HOME/.config" 2>/dev/null
+                 log_ok "Dotfiles restored (existing files kept)."; restored_any=1; } \
+            || log_warn "Dotfiles extract had errors (existing files kept)."
+          # .gnupg needs strict perms or gpg refuses to use it.
+          [[ -d "$REAL_HOME/.gnupg" ]] && { chmod 700 "$REAL_HOME/.gnupg"
+            chown -R "$REAL_UID:$REAL_GID" "$REAL_HOME/.gnupg"; }
+        fi
+        if [[ -f "$dir/user-ssh.tar.gz" ]] && ask_yn "Restore ~/.ssh (skip existing)?" n; then
+          tar -xzf "$dir/user-ssh.tar.gz" -C "$REAL_HOME" --skip-old-files \
+            && log_ok "~/.ssh restored (existing files kept)." \
+            || log_warn "~/.ssh extract had errors (existing files kept)."
+          [[ -d "$REAL_HOME/.ssh" ]] && { chmod 700 "$REAL_HOME/.ssh"
+            chmod 600 "$REAL_HOME"/.ssh/* 2>/dev/null
+            chmod 644 "$REAL_HOME"/.ssh/*.pub 2>/dev/null
+            chown -R "$REAL_UID:$REAL_GID" "$REAL_HOME/.ssh"; restored_any=1; }
+        fi
+        [[ $restored_any -eq 0 ]] && log_info "Nothing restored (archives absent or declined)."
+        ;;
+
       R|r)
         if [[ -f "$TXN_JOURNAL" ]]; then
           echo "--- $TXN_JOURNAL ---" >&2
@@ -1257,7 +1454,18 @@ trap on_exit EXIT
 main() {
   banner_logging_tip
 
-  local mode="${1:-}"
+  local mode="" arg
+  while [[ $# -gt 0 ]]; do
+    arg="$1"; shift
+    case "$arg" in
+      backup|restore) mode="$arg" ;;
+      --selection)
+        [[ $# -ge 1 ]] || { log_fatal "--selection needs a file"; exit 2; }
+        SELECTION_FILE="$1"; shift ;;
+      --selection=*) SELECTION_FILE="${arg#--selection=}" ;;
+      *) log_fatal "Unknown argument: $arg"; exit 2 ;;
+    esac
+  done
   if [[ "$mode" != "backup" && "$mode" != "restore" ]]; then
     cat >&2 <<EOF
 

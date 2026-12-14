@@ -152,6 +152,13 @@ status = "active"
 description = "Safer backup / restore for Fedora-family (dnf/rpm) systems"
 
 [[script]]
+name = "backup_tree"
+path = "tools/python/backup_tree.py"
+kind = "python"
+status = "active"
+description = "HTML tree picker for make-system-backup: saved/partial/left-out, exports --selection file"
+
+[[script]]
 name = "sshddd"
 path = "tools/shell/sshddd.sh"
 kind = "shell"

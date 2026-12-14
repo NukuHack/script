@@ -579,10 +579,24 @@ do_backup() {
     ask_yn "Continue and write into it?" n || { log_info "Aborted."; return 1; }
   fi
   mkdir -p "$outdir" || { log_err "Cannot create $outdir"; return 1; }
+  # Canonicalize so the self-exclusion below can compare paths reliably.
+  outdir="$(cd "$outdir" && pwd)" || { log_err "Cannot resolve $outdir"; return 1; }
+  if [[ "$outdir" == "/" || "$outdir" == "$REAL_HOME" ]]; then
+    log_err "Output directory must not be / or your home itself: $outdir"
+    log_err "Pick a subdirectory, e.g. $default_out"
+    return 1
+  fi
 
   # Stage inside the output dir (same filesystem; not /tmp tmpfs).
   local stage="$outdir/.staging"
   mkdir -p "$stage/lists" || { log_err "Cannot create $stage"; return 1; }
+
+  # Self-exclusion: the output dir (default: inside $HOME) must never be
+  # archived by its own backup. Without this, the home/dotfiles tar reads
+  # .staging/<archive> while writing it -- infinite growth, full disk.
+  # Every tar below gets the exclude form matching its -C root.
+  local out_rel_root="${outdir#/}" out_rel_home=""
+  [[ "$outdir" == "$REAL_HOME"/* ]] && out_rel_home="${outdir#"$REAL_HOME"/}"
 
   log_info "Output:  $outdir"
   log_info "Staging: $stage"
@@ -622,8 +636,8 @@ do_backup() {
     done
   fi
 
-  local excl=("--exclude=etc/ssh/ssh_host_*")
-  [[ $EX_SSH_HOST -eq 1 ]] && excl=()
+  local excl=("--exclude=etc/ssh/ssh_host_*" "--exclude=$out_rel_root")
+  [[ $EX_SSH_HOST -eq 1 ]] && excl=("--exclude=$out_rel_root")
 
   tar --create --gzip --ignore-failed-read \
       --acls --xattrs --xattrs-include='*' \
@@ -762,8 +776,12 @@ do_backup() {
     # tar patterns can't tell them from real data -- so expect them in
     # the archive size, or clean them before backing up.
     local home_base; home_base="$(basename "$REAL_HOME")"
+    local home_excl=()
+    [[ -n "$out_rel_home" ]] && home_excl=("--exclude=$home_base/$out_rel_home")
     tar --create --xz --one-file-system \
         --acls --xattrs --xattrs-include='*' \
+        "${home_excl[@]}" \
+        --exclude="$home_base/system-backup-*" \
         --exclude="$home_base/.cache" \
         --exclude="$home_base/.local/share/Trash" \
         --exclude="$home_base/.cargo/registry" \
@@ -799,7 +817,10 @@ do_backup() {
       fi
     done
     if [[ ${#df_args[@]} -gt 0 ]]; then
-      tar --create --gzip -f "$stage/dotfiles.tar.gz" -C "$REAL_HOME" "${df_args[@]}"
+      local df_excl=()
+      [[ -n "$out_rel_home" ]] && df_excl=("--exclude=$out_rel_home")
+      tar --create --gzip "${df_excl[@]}" \
+          -f "$stage/dotfiles.tar.gz" -C "$REAL_HOME" "${df_args[@]}"
       [[ $? -eq 0 ]] && log_ok "dotfiles.tar.gz: $(du -h "$stage/dotfiles.tar.gz" | cut -f1)"
     else
       log_warn "No dotfiles found."
@@ -807,7 +828,10 @@ do_backup() {
   fi
 
   if [[ $EX_SSH_USER -eq 1 && -d "$REAL_HOME/.ssh" ]]; then
-    tar --create --gzip -f "$stage/user-ssh.tar.gz" -C "$REAL_HOME" .ssh
+    local ssh_excl=()
+    [[ -n "$out_rel_home" ]] && ssh_excl=("--exclude=$out_rel_home")
+    tar --create --gzip "${ssh_excl[@]}" \
+        -f "$stage/user-ssh.tar.gz" -C "$REAL_HOME" .ssh
     [[ $? -eq 0 ]] && log_ok "user-ssh.tar.gz: $(du -h "$stage/user-ssh.tar.gz" | cut -f1)"
   fi
 
@@ -824,7 +848,8 @@ do_backup() {
       [[ -d "$d" ]] || continue
       local name="container-$(basename "$d").tar.xz"
       log_info "Archiving $d ..."
-      tar --create --xz --one-file-system -f "$stage/$name" -C / "${d#/}"
+      tar --create --xz --one-file-system --exclude="$out_rel_root" \
+          -f "$stage/$name" -C / "${d#/}"
       [[ $? -ne 0 ]] && log_warn "$name may be incomplete"
     done
   fi

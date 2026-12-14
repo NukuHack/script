@@ -678,8 +678,15 @@ do_backup() {
     done
   fi
 
-  local excl=("--exclude=etc/ssh/ssh_host_*" "${OUT_EXCL_ROOT[@]}")
-  [[ $EX_SSH_HOST -eq 1 ]] && excl=("${OUT_EXCL_ROOT[@]}")
+  # Regenerable stock bulk: CA trust extracted bundles (rebuilt by
+  # update-ca-trust from etc/pki/ca-trust/source) and the stock ssh moduli.
+  local excl=("--exclude=etc/ssh/ssh_host_*"
+              "--exclude=etc/ssh/moduli"
+              "--exclude=etc/pki/ca-trust/extracted"
+              "${OUT_EXCL_ROOT[@]}")
+  [[ $EX_SSH_HOST -eq 1 ]] && excl=("--exclude=etc/ssh/moduli"
+                                    "--exclude=etc/pki/ca-trust/extracted"
+                                    "${OUT_EXCL_ROOT[@]}")
 
   tar --create --gzip --ignore-failed-read \
       --acls --xattrs --xattrs-include='*' \
@@ -814,6 +821,7 @@ do_backup() {
     return 1
   fi
   log_ok "lists_tar.xz: $(du -h "$stage/lists_tar.xz" | cut -f1)"
+  rm -rf "$stage/lists"  # archived; don't also move the loose copy out
 
   # --- [C] Optional home / dotfiles / ssh / container / luks -----------------
   if [[ $EX_HOME -eq 1 && -d "$REAL_HOME" ]]; then
@@ -878,6 +886,10 @@ do_backup() {
         --exclude='.config/Cursor/User/globalStorage'
         --exclude='.config/Cursor/User/History'
         --exclude='.config/Cursor/User/Backups'
+        --exclude='.config/Code/User/profiles/*/globalStorage'
+        --exclude='.config/Code/User/profiles/*/workspaceStorage'
+        --exclude='.config/Cursor/User/profiles/*/globalStorage'
+        --exclude='.config/Cursor/User/profiles/*/workspaceStorage'
         # Vim state, not config.
         --exclude='.vim/undo'
         --exclude='.vim/swap'
@@ -902,6 +914,8 @@ do_backup() {
     if [[ -e "${hk[0]:-}" ]]; then
       tar --create --gzip -f "$stage/ssh-host-keys.tar.gz" -C / etc/ssh/ssh_host_*
       log_warn "SSH host keys archived — do NOT restore onto another machine."
+    else
+      log_warn "SSH host keys [1] selected but none exist in /etc/ssh — nothing archived."
     fi
   fi
 

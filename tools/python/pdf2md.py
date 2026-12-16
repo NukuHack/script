@@ -33,7 +33,8 @@ FUNCS = {'sin':'\\sin ','cos':'\\cos ','tan':'\\tan ','tg':'\\operatorname{tg}',
  'Re':'\\operatorname{Re}','Im':'\\operatorname{Im}','rang':'\\operatorname{rang}','sh':'\\operatorname{sh}','ch':'\\operatorname{ch}',
  'th':'\\operatorname{th}','arcsin':'\\arcsin ','arccos':'\\arccos ','arctg':'\\operatorname{arctg}','arcctg':'\\operatorname{arcctg}',
  'sin':'\\sin ','gcd':'\\gcd ','lnko':'\\operatorname{lnko}','lkkt':'\\operatorname{lkkt}','tr':'\\operatorname{tr}','span':'\\operatorname{span}',
- 'Im':'\\operatorname{Im}','def':'\\operatorname{def}','id':'\\operatorname{id}','ord':'\\operatorname{ord}'}
+ 'Im':'\\operatorname{Im}','def':'\\operatorname{def}','id':'\\operatorname{id}','ord':'\\operatorname{ord}',
+ 'Sign':'\\operatorname{Sign}','Sgn':'\\operatorname{Sgn}'}
 PAREN_L={'\uf8eb','\uf8ec','\uf8ed'}; PAREN_R={'\uf8f6','\uf8f7','\uf8f8'}
 BRK_L={'\uf8ee','\uf8ef','\uf8f0'};   BRK_R={'\uf8f9','\uf8fa','\uf8fb'}
 BRACE_L={'\uf8f1','\uf8f2','\uf8f3','\uf8f4'}
@@ -194,19 +195,29 @@ def build_elements(items):
             t=NEG.get(t, '\\not '+t); neg=False; k='M'
         elems.append(El(k,t,it.c if it.atom is None else '',it.x0,it.x1,char_style(it),it.c,it.size,it.oy))
     flush()
-    # function names
+    # function names; the last letter may carry a script (cos^3, tg^2),
+    # which flush() already turned into a math element like s^{3}
     i=0
     while i<len(elems):
         if elems[i].kind=='T' and elems[i].c.isalpha():
             j=i
-            while j+1<len(elems) and elems[j+1].kind=='T' and elems[j+1].x0-elems[j].x1<SPACE_GAP and elems[j+1].font_ok if False else (j+1<len(elems) and elems[j+1].kind=='T' and elems[j+1].x0-elems[j].x1<SPACE_GAP): j+=1
+            while j+1<len(elems) and elems[j+1].x0-elems[j].x1<SPACE_GAP and (
+                    (elems[j+1].kind=='T' and elems[j+1].c.isalpha()) or
+                    (elems[j+1].kind=='M' and elems[j+1].c.isalpha()
+                     and re.match(re.escape(elems[j+1].c)+r'[\^_]',elems[j+1].tex))):
+                j+=1
             word=''.join(e.c for e in elems[i:j+1])
             nxt=elems[j+1] if j+1<len(elems) else None; prv=elems[i-1] if i>0 else None
-            ctx=(nxt is not None and (nxt.kind=='M' or nxt.c=='(') and nxt.x0-elems[j].x1<8) or (prv is not None and prv.kind=='M' and elems[i].x0-prv.x1<8)
+            scripted=elems[j].kind=='M'
+            ctx=scripted or (nxt is not None and (nxt.kind in 'MN' or nxt.c=='(') and nxt.x0-elems[j].x1<8) or (prv is not None and prv.kind=='M' and elems[i].x0-prv.x1<8)
             if word in FUNCS and ctx:
-                e=elems[i]; e.kind='M'; e.tex=FUNCS[word]; e.x1=elems[j].x1
+                e=elems[i]; e.kind='M'
+                suffix=elems[j].tex[len(elems[j].c):] if scripted else ''
+                e.tex=FUNCS[word].rstrip()+suffix+' '
+                e.x1=elems[j].x1; e.scripted=bool(suffix)
                 del elems[i+1:j+1]
-            i=j+1 if word not in FUNCS or not ctx else i+1
+                i+=1
+            else: i=j+1
         else: i+=1
     return elems
 
@@ -254,7 +265,10 @@ def mk_atom(tex,x0,x1,oy,size,items):
 def rows_cols(items,col_gap):
     """cluster items into rows (by oy) and cells (by x gap). returns list of rows of tex cells"""
     if not items: return []
-    mains=sorted([i for i in items if i.size>=8.5 or i.atom],key=lambda i:i.oy)
+    # delimiter glyph origins sit above the baseline; never let an
+    # unpaired one (half-open interval) form its own row
+    mains=sorted([i for i in items if (i.size>=8.5 or i.atom)
+                  and not (i.font.startswith('CMEX') and i.c in '()[]{}|')],key=lambda i:i.oy)
     rows=[]
     for i in mains:
         if rows and abs(i.oy-rows[-1]['oy'])<3.2:
@@ -284,20 +298,22 @@ TEXT_FONTS=('CMR','CMTI','CMSL','CMBX','CMCSC')
 def text_words(items):
     """(word count, letter count) of upright/italic text in items.
     A rule with prose on either side is a heading underline, box border or
-    table rule -- not a fraction bar or overline."""
-    words=letters=run=0; prev=None
+    table rule -- not a fraction bar or overline.  Function names (sin,
+    tg, ...) are math, not prose: (tg^2 x - sin^2 x)/(ctg^2 x - cos^2 x)
+    is a fraction."""
+    words=letters=0; run=''; prev=None
+    def flush():
+        nonlocal words,letters,run
+        if len(run)>=2 and run not in FUNCS:
+            words+=1; letters+=len(run)
+        run=''
     for i in sorted(items,key=lambda i:i.x0):
         if i.atom is None and i.c.isalpha() and i.font.startswith(TEXT_FONTS):
-            letters+=1
-            if prev is None or i.x0-prev.x1>=SPACE_GAP:
-                if run>=2: words+=1
-                run=1
-            else: run+=1
-            prev=i
+            if prev is None or i.x0-prev.x1>=SPACE_GAP: flush()
+            run+=i.c; prev=i
         else:
-            if run>=2: words+=1
-            run=0; prev=None
-    if run>=2: words+=1
+            flush(); prev=None
+    flush()
     return words,letters
 
 def prose(items):
@@ -350,9 +366,14 @@ def collapse(items,rules):
             if abs(B[i]['top']-B[i+1]['top'])<2.5 and abs(B[i]['bot']-B[i+1]['bot'])<2.5:
                 events.append((B[i+1]['x1']-B[i]['x0'],'delim',(B[i],B[i+1]))); i+=2
             else: i+=1
-    for s in stacks:  # delimiter glyphs never printed as chars
-        for c in s['its']: c.dead=True if False else c.dead
-    delim_chars={id(c) for s in stacks for c in s['its']}
+    # only glyphs of delimiters that actually paired (or cases braces) are
+    # structural; an unpaired [ of a half-open interval is content
+    delim_chars=set()
+    for _,kind,obj in events:
+        if kind=='delim':
+            for s in obj:
+                if s:
+                    for c in s['its']: delim_chars.add(id(c))
     events.sort(key=lambda e:e[0])
     for _,kind,obj in events:
         L=live()
@@ -376,7 +397,10 @@ def collapse(items,rules):
                 body=[]
                 for bound in (r.y+16,max(ymax+11,r.y+(30 if g.font.startswith('CMEX') else 0))):
                     cand=[i for i in L if not is_rad(i) and i.x0>=r.x0-1.2 and i.x1<=r.x1+1.2 and r.y<i.oy<=bound and id(i) not in delim_chars]
-                    if cand and not prose(cand): body=cand; break
+                    # a tight bound that catches only a superscript fragment
+                    # (baseline just below it) is not the body
+                    if cand and not prose(cand) and any(i.size>=9.4 or i.atom for i in cand):
+                        body=cand; break
                     if cand and not body: body=cand
                 if not body: continue
                 for p in pieces: p.dead=True
@@ -384,10 +408,19 @@ def collapse(items,rules):
                 S=max(b.size for b in body); oy=statistics.median(b.oy for b in body if b.size>=0.85*S)
                 items.append(mk_atom('\\sqrt{%s}'%math_only(body),g.x0,r.x1,oy,S,body+pieces)); r.dead=True; continue
             cin=[i for i in L if inside(i,r.x0,r.x1) and id(i) not in delim_chars]
-            num=[i for i in cin if i.oy<r.y+0.3 and r.y-i.oy<16]
+            # 21pt above: a superscript in the numerator (sin^2 ...) sits
+            # higher than the numerator baseline itself.  Below stays 16:
+            # the next text line's baseline is ~19pt under a display
+            # fraction bar and must not become the denominator
+            num=[i for i in cin if i.oy<r.y+0.3 and r.y-i.oy<21]
             den=[i for i in cin if i.oy>r.y+0.3 and i.oy-r.y<16]
             if num and den:
                 if prose(num) or prose(den):
+                    r.dead=True; continue
+                # a fraction bar hugs its wider side; a separator/heading
+                # rule is far wider than the content above/below it
+                cw=max(max(i.x1 for i in s)-min(i.x0 for i in s) for s in (num,den))
+                if r.x1-r.x0>1.7*cw+12:
                     r.dead=True; continue
                 for b in num+den: b.dead=True
                 S=max(b.size for b in num+den)
@@ -450,9 +483,11 @@ def collapse(items,rules):
                 for c in Rs_['its']: c.dead=True
             if kd=='brace' and not Rs_:
                 tex='\\begin{cases} '+' \\\\ '.join(' & '.join(r) for r in rows)+' \\end{cases}'
-            elif len(rows)==1 and ncols==1:
+            elif len(rows)==1:
+                # one row is a parenthesised expression / interval, not a
+                # matrix, however many column gaps it contains
                 l,r_={'paren':('(',')'),'brk':('[',']'),'bar':('|','|'),'dbar':('\\|','\\|'),'brace':('\\{','\\}')}[kd]
-                tex='\\left%s %s \\right%s'%(l,rows[0][0],r_)
+                tex='\\left%s %s \\right%s'%(l,' '.join(rows[0]),r_)
             elif kd=='brace':
                 if len(rows)==1:
                     tex='\\left\\{ '+' '.join(rows[0])+' \\right\\}'
@@ -463,9 +498,11 @@ def collapse(items,rules):
                 tex='\\begin{%s} '%env+' \\\\ '.join(' & '.join(r) for r in rows)+' \\end{%s}'%env
             cy=(Ls['top']+Ls['bot']+7.2)/2+3
             if kd=='brace' and not Rs_: cy=statistics.median(b.oy for b in body)
-            near=[i for i in L if not i.dead and id(i) not in delim_chars and i.size>=9 and abs(i.oy-cy)<12 and (i.x1<=Ls['x0']+0.5 or (Rs_ and i.x0>=Rs_['x1']-0.5))]
+            # baseline of the surrounding line; a tall delimiter's centre
+            # can sit well above it, hence the generous tolerance
+            near=[i for i in L if not i.dead and id(i) not in delim_chars and i.size>=9 and abs(i.oy-cy)<18 and (i.x1<=Ls['x0']+0.5 or (Rs_ and i.x0>=Rs_['x1']-0.5))]
             if near:
-                ref=min(near,key=lambda i:min(abs(i.x1-Ls['x0']),abs(i.x0-(Rs_['x1'] if Rs_ else 1e9)))); oy=ref.oy
+                ref=min(near,key=lambda i:(abs(i.oy-cy),min(abs(i.x1-Ls['x0']),abs(i.x0-(Rs_['x1'] if Rs_ else 1e9))))); oy=ref.oy
             else: oy=cy
             items.append(mk_atom(tex,Ls['x0'],(Rs_['x1'] if Rs_ else max(b.x1 for b in body)),oy,12.0,body))
     # remove delimiter glyphs that were never collapsed (stray) -> keep as chars
@@ -473,14 +510,16 @@ def collapse(items,rules):
 
 # ----------------------------------------------------------------- lines
 def make_lines(items):
-    mains=sorted([i for i in items if i.size>=9.4 or i.atom is not None],key=lambda i:i.oy)
+    mains=sorted([i for i in items if (i.size>=9.4 or i.atom is not None)
+                  and not (i.font.startswith('CMEX') and i.c in '()[]{}|')],key=lambda i:i.oy)
     lines=[]
     for i in mains:
         if lines and abs(i.oy-lines[-1]['oy'])<3.6 :
             L=lines[-1]; L['its'].append(i); L['oy']=statistics.mean(x.oy for x in L['its'])
         else: lines.append({'oy':i.oy,'its':[i]})
     for i in items:
-        if i.size>=9.4 or i.atom is not None: continue
+        if (i.size>=9.4 or i.atom is not None) \
+           and not (i.font.startswith('CMEX') and i.c in '()[]{}|'): continue
         if lines:
             # prefer the line whose vertical extent the glyph overlaps
             # (scripts, low quotes) over the merely nearest baseline
@@ -587,6 +626,8 @@ def render_line(its):
                 cur={'s':s,'st':st,'sp':sp,'m':False}
         prev_x1=x1; prev_kind=kd; prev_s=s
     if cur: out.append(cur)
+    # labels/punctuation/digits around math do not make it a text line
+    has_text=any(not p['m'] and re.search(r'[^\W\d_]{2,}',p['s']) for p in out)
     return dict(parts=out,x0=els[0].x0,x1=els[-1].x1,size=maxsize,oy=statistics.mean(e.oy for e in els),
                 has_text=has_text,
                 bold=all(e.style=='b' for e in els if e.kind in 'TN' and e.c.strip()),
@@ -778,7 +819,7 @@ def convert(path,out,first=1,last=None,figdir=None):
             if only_math and l['x0']>100 and len(l['parts'])==1:
                 flush(); blocks.append('$$'+l['parts'][0]['tex']+'$$'); prev=l; continue
             if only_math and l['x0']>100:
-                flush(); blocks.append('$$'+' '.join(p['tex'] for p in l['parts'])+'$$'); prev=l; continue
+                flush(); blocks.append('$$'+' '.join(p['tex'] if p['m'] else p['s'] for p in l['parts'])+'$$'); prev=l; continue
             txt=re.sub(r'(?:\s*\\?\.){4,}\s*',' … ',txt)
             toc='…' in txt
             newp=False

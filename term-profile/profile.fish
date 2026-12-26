@@ -244,7 +244,14 @@ alias ..... 'cd ../../../..'
 
 alias desk 'cd ~/Desktop'
 alias idea /opt/idea/bin/idea
-alias du-l 'du -sh -- * .[!.]* 2>/dev/null | sort -h'
+# Function, not alias: fish aborts on a glob with no match, so the
+# bash/zsh du-l alias errors in a directory without dotfiles.
+function du-l
+    set -l entries (find . -mindepth 1 -maxdepth 1)
+    if test (count $entries) -gt 0
+        du -sh -- $entries 2>/dev/null | sort -h
+    end
+end
 alias df-l 'df -lha'
 
 alias webp2 '~/.local/share/wp2conv/target/release/wp2conv'

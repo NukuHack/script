@@ -25,6 +25,7 @@ much older Pythons; only this bootstrap is picky.
 import argparse
 import importlib.util
 import os
+import shlex
 import shutil
 import sys
 from dataclasses import dataclass
@@ -89,14 +90,26 @@ def load_manifest(path: Path = MANIFEST) -> list:
     return scripts
 
 
-def missing_requirements(script: Script) -> list:
-    """Human-readable list of what this machine lacks for `script`."""
+def missing_requirements(script: Script, use_uv=None) -> list:
+    """Human-readable list of what this machine lacks for `script`.
+
+    A script with declared deps carries PEP 723 metadata and its shim
+    runs it via `uv run --script`, which fetches the deps itself -- so
+    with uv present the packages are not missing, they are uv's job
+    (first run needs network). Without uv they must already be
+    installed for the system python, which on Arch/Fedora means the
+    distro package, not pip (externally-managed environment).
+    """
+    if use_uv is None:
+        use_uv = shutil.which("uv") is not None
     missing = []
     if not script.full_path.exists():
         missing.append("missing file: " + script.path)
-    for mod in script.import_names:
-        if importlib.util.find_spec(mod) is None:
-            missing.append("python package: " + mod)
+    if not (use_uv and script.deps):
+        for mod in script.import_names:
+            if importlib.util.find_spec(mod) is None:
+                missing.append("python package: " + mod +
+                               " (or install uv)")
     for cmd in script.commands:
         if shutil.which(cmd) is None:
             missing.append("command: " + cmd)
@@ -133,6 +146,8 @@ def cmd_doctor(scripts, _args) -> int:
                 print(f"  {s.name:<22} MISSING {'; '.join(missing)}")
                 if status == "active":
                     bad_active += 1
+            elif s.deps and shutil.which("uv") is not None:
+                print(f"  {s.name:<22} ok (deps via uv)")
             else:
                 print(f"  {s.name:<22} ok")
     if bad_active:
@@ -151,11 +166,13 @@ def shim_content(script: Script, use_uv: bool) -> str:
             runner = "uv run --script" if (use_uv and script.deps) else "python"
             return f'@echo off\r\nrem {MARKER}\r\n{runner} "{target}" %*\r\n'
         return ""  # shell scripts are not installable on Windows
+    # shlex.quote, not plain double quotes: a clone path containing $
+    # or a quote would otherwise expand/break inside the shim.
     if script.kind == "python":
         runner = "uv run --script" if (use_uv and script.deps) else "python3"
-        cmd = f'exec {runner} "{target}" "$@"'
+        cmd = f"exec {runner} {shlex.quote(target)} \"$@\""
     else:
-        cmd = f'exec "{target}" "$@"'
+        cmd = f"exec {shlex.quote(target)} \"$@\""
     return f"#!/bin/sh\n# {MARKER}\n{cmd}\n"
 
 
@@ -204,8 +221,11 @@ def cmd_install(scripts, args) -> int:
 
     print(f"\n{installed} shim(s) {'planned' if args.dry_run else 'installed'}"
           f" in {bin_dir}, {skipped} skipped.")
-    if os.name != "nt" and str(bin_dir) not in os.environ.get("PATH", ""):
-        print(f"Note: {bin_dir} is not on your PATH.")
+    path_dirs = os.environ.get("PATH", "").split(os.pathsep)
+    if os.name != "nt" and str(bin_dir) not in path_dirs:
+        print(f"Note: {bin_dir} is not on your PATH in this shell.")
+        print("term-profile adds it (rerun init.sh / open a new shell); "
+              "in fish without the profile: fish_add_path " + str(bin_dir))
     return 0
 
 

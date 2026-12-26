@@ -25,6 +25,7 @@ path = "tools/python/cbuild.py"
 kind = "python"
 status = "active"
 description = "Merge C/C++ sources into one translation unit, compile, run (i hate headers)"
+commands = ["gcc"]
 
 [[script]]
 name = "canvas"
@@ -99,6 +100,7 @@ path = "tools/shell/build"
 kind = "shell"
 status = "active"
 description = "Rust build/run helper (fmt, clippy, test, wasm, miri...)"
+commands = ["cargo", "git"]
 
 [[script]]
 name = "openr"
@@ -136,20 +138,23 @@ path = "tools/shell/csharp_install"
 kind = "shell"
 status = "active"
 description = "Install the .NET SDK into /tmp to dodge AFS quota limits"
+commands = ["curl"]
 
 [[script]]
 name = "macro"
 path = "tools/shell/macro"
 kind = "shell"
 status = "active"
-description = "Repeat a mouse click / key press, toggled by Caps Lock (Linux)"
+description = "Repeat a mouse click / key press, toggled by Caps Lock (Linux/X11 via xdotool; Wayland apps only via XWayland)"
+commands = ["xdotool"]
 
 [[script]]
 name = "make-system-backup"
 path = "tools/shell/make-system-backup.sh"
 kind = "shell"
 status = "active"
-description = "Safer backup / restore for Fedora-family (dnf/rpm) systems"
+description = "Safer backup / restore for Fedora-family (dnf/rpm) systems ONLY; restore refuses other distros"
+commands = ["dnf", "rpm"]
 
 [[script]]
 name = "backup_tree"
@@ -164,13 +169,14 @@ path = "tools/shell/sshddd.sh"
 kind = "shell"
 status = "active"
 description = "One-shot setup for a SaSSHimi SOCKS5 proxy through SSH"
+commands = ["ssh", "tar"]
 
 [[script]]
 name = "term-profile"
 path = "term-profile"
 kind = "profile"
 status = "active"
-description = "Terminal profile for a new machine; init.sh bootstraps it (.bashrc, bash_main.sh, elte.sh)"
+description = "Terminal profile for a new machine; init.sh bootstraps it for bash, zsh and fish"
 
 # ------------------------------------------------------------ experiments ---
 

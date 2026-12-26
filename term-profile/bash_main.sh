@@ -1,16 +1,25 @@
 # shellcheck shell=bash
+# bash_main.sh -- functions, PATH and toolchain env shared by bash
+# (.bashrc) and zsh (.zshrc). Despite the name nothing here may use a
+# bash-only construct: local and ${var//pat/} are fine (zsh has both),
+# arrays, [[ ]] and shopt are not. Fish has profile.fish instead.
 # first loaded stuff
 
 # --- Functions (defined here so .bashrc can use them once sourced below) ---
 
+# Add a path to PATH if it isn't already there
+add_to_path() {
+    local dir="$1"
+    case ":$PATH:" in
+        *":$dir:"*) ;; # already in PATH, do nothing
+        *) export PATH="$dir:$PATH" ;;
+    esac
+}
+
 # Add a path to PATH if it exists and isn't already there
 add_to_path_if_exists() {
-    local dir="$1"
-    if [ -d "$dir" ]; then
-        case ":$PATH:" in
-            *":$dir:"*) ;; # already in PATH, do nothing
-            *) export PATH="$dir:$PATH" ;;
-        esac
+    if [ -d "$1" ]; then
+        add_to_path "$1"
     fi
 }
 
@@ -135,11 +144,24 @@ export SDKMAN_DIR="$HOME/.sdkman"
 # binaries, native compiled stuff
 add_to_path_if_exists "$HOME/.bun/bin"
 add_to_path_if_exists "$HOME/Desktop"
-add_to_path_if_exists "$HOME/.local/bin"
+# Unconditional: on a fresh install ~/.local/bin may not exist yet when
+# the profile first runs (install.py creates it), and a PATH entry for
+# a not-yet-existing dir is harmless while a missing one hides the shims.
+add_to_path "$HOME/.local/bin"
 add_to_path_if_exists "$HOME/.local/script"
 # script repo (wherever it is cloned): active tools on PATH.
 # Bare names (download, cbuild, ...) come from `install.py install`
 # shims in ~/.local/bin; these folders give the shell tools and *.py.
+# The entry file (.bashrc/.zshrc) sets _term_profile_dir to this
+# folder, so a clone anywhere works, not just ~/Desktop or ~/.local.
+if [ -n "${_term_profile_dir:-}" ]; then
+    _script_repo=$(cd -- "$_term_profile_dir/.." 2>/dev/null && pwd)
+    if [ -n "$_script_repo" ]; then
+        add_to_path_if_exists "$_script_repo/tools/shell"
+        add_to_path_if_exists "$_script_repo/tools/python"
+    fi
+    unset _script_repo
+fi
 add_to_path_if_exists "$HOME/.local/script/tools/shell"
 add_to_path_if_exists "$HOME/.local/script/tools/python"
 add_to_path_if_exists "$HOME/Desktop/script/tools/shell"
@@ -150,11 +172,22 @@ add_to_path_if_exists "$HOME/.bend/bin"
 add_to_path_if_exists "$HOME/.local/share/flatpak/exports/bin"
 add_to_path_if_exists "/var/lib/flatpak/exports/bin"
 
-# And startup programs
+# And startup programs. cargo's env and ghcup's env are plain sh, so
+# bash and zsh both take them; sdkman-init.sh supports bash and zsh.
+# (None of the three is fish syntax -- profile.fish handles its own.)
 source_if_exists "$HOME/.cargo/env"
 source_if_exists "$SDKMAN_DIR/bin/sdkman-init.sh"
-source_if_exists "/home/nukuhack/.ghcup/env"
-source_if_exists "/etc/bashrc"
+source_if_exists "$HOME/.ghcup/env"
+# Distro bash defaults: Fedora /etc/bashrc, Arch/Debian /etc/bash.bashrc.
+# bash only -- zsh already read /etc/zsh/zshrc before ~/.zshrc, and
+# sourcing a bash rc from zsh is how shells get bricked.
+if [ -n "${BASH_VERSION:-}" ]; then
+    if [ -f /etc/bashrc ]; then
+        . /etc/bashrc
+    elif [ -f /etc/bash.bashrc ]; then
+        . /etc/bash.bashrc
+    fi
+fi
 
 export PATH
 

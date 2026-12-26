@@ -9,14 +9,26 @@
 ```sh
 git clone https://github.com/NukuHack/script.git
 cd script
-. ./init.sh                  # shell profile first, no python needed:
-                             # writes ~/.bashrc + ~/.bash_profile stubs
-                             # pointing at term-profile/, then execs a
-                             # clean login bash (old session gone)
+. ./init.sh                  # from bash or zsh: shell profile first, no
+                             # python needed. Writes stubs pointing at
+                             # term-profile/ for bash, plus zsh/fish when
+                             # installed, then execs a clean login shell
+                             # (old session gone)
+sh init.sh                   # from fish instead (fish cannot source sh),
+                             # then: exec fish -l
 python3 install.py list      # what is in here, and what's alive
 python3 install.py doctor    # what would actually run on this machine
 python3 install.py install   # shims for the active tools -> ~/.local/bin
 ```
+
+The profile works in bash, zsh and fish, wherever the repo is cloned.
+An existing `~/.zshrc` only gains a marked block, and fish goes in
+`~/.config/fish/conf.d/` -- `config.fish` is never touched, so a
+distro config (CachyOS etc.) keeps the last word. Anything replaced
+is backed up first. `--shell bash|zsh|fish|all` on init.sh limits or
+forces the set. Two deliberate fish non-parities: SDKMAN has no fish
+support (not sourced there), and elte.sh's `~/tmp` symlink surgery is
+bash/zsh-only.
 
 `install.py` needs Python ≥ 3.11; the tools themselves mostly run on much
 older Pythons (the ELTE ones even on 2.7). Shims exec the real script in
@@ -35,7 +47,7 @@ commands. If it's not in the manifest, it doesn't exist.
 tools/python/    active Python tools (+ elteui/, their shared library)
 tools/shell/     active shell tools
 experiments/     games, toys, GUI things, html one-offs — labeled, not deleted
-term-profile/    the terminal profile I source on a new machine
+term-profile/    the terminal profile (bash/zsh/fish) for a new machine
 templates/       docs I copy into new repos at git init time
 tests/           tests for the active tools + manifest/installer sanity
 ```
@@ -60,7 +72,7 @@ tests/           tests for the active tools + manifest/installer sanity
 | `cleanup` | Clean out old files |
 | `csharp_install` | .NET SDK into /tmp, dodging AFS quota |
 | `macro` | Repeat click/key, toggled by Caps Lock |
-| `make-system-backup` | Backup/restore for Fedora-family systems |
+| `make-system-backup` | Backup/restore for Fedora-family systems only; restore refuses other distros |
 | `backup_tree` | HTML tree picker for make-system-backup (saved/partial/left-out) |
 | `sshddd` | SaSSHimi SOCKS5 proxy through SSH |
 

@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # zsh/fish so the term-profile tests for them run instead of
+      # skipping; shellcheck is not on the runner by default either.
+      - name: Install shells under test
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh fish shellcheck
       - name: Every Python file parses
         run: python -m compileall -q install.py tools experiments tests
       - name: Ruff (critical pyflakes only)
@@ -19,7 +23,11 @@ jobs:
           pip install ruff
           ruff check .
       - name: Shell scripts pass shellcheck (errors only)
-        run: shellcheck --severity=error init.sh tools/shell/build tools/shell/chat.sh tools/shell/cleanup tools/shell/combine tools/shell/csharp_install tools/shell/macro tools/shell/make-system-backup.sh tools/shell/openr tools/shell/sshddd.sh term-profile/bash_main.sh term-profile/elte.sh
+        run: shellcheck --severity=error init.sh tools/shell/build tools/shell/chat.sh tools/shell/cleanup tools/shell/combine tools/shell/csharp_install tools/shell/macro tools/shell/make-system-backup.sh tools/shell/openr tools/shell/sshddd.sh term-profile/bash_main.sh term-profile/elte.sh term-profile/aliases.sh
+      - name: zsh and fish profiles parse (shellcheck speaks neither)
+        run: |
+          zsh -n term-profile/.zshrc
+          fish --no-execute term-profile/profile.fish
       - name: Tests
         run: python -m unittest discover -s tests -v
       - name: Manifest and installer agree with the tree

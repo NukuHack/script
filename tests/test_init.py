@@ -1,4 +1,9 @@
-"""init.sh: the no-python bootstrap that writes the ~/.bashrc stubs."""
+"""init.sh: the no-python bootstrap that writes the shell stubs.
+
+Bash is always written; zsh/fish get stubs when installed/configured
+(or forced with --shell). The zsh/fish classes skip when the shell is
+not on this machine -- CI installs both so they really run there.
+"""
 import os
 import shutil
 import subprocess
@@ -9,13 +14,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(cmd, home, cwd=ROOT, stdin=""):
-    env = dict(os.environ, HOME=str(home))
+def run(cmd, home, cwd=ROOT, stdin="", shell="/bin/bash"):
+    env = dict(os.environ, HOME=str(home), SHELL=shell, TERM="xterm",
+               XDG_CONFIG_HOME=str(Path(home) / ".config"))
     return subprocess.run(cmd, cwd=cwd, env=env, input=stdin,
                           capture_output=True, text=True, timeout=60)
 
 
-class TestInit(unittest.TestCase):
+class InitCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name) / "home"
@@ -24,6 +30,8 @@ class TestInit(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+
+class TestInit(InitCase):
     def test_executed_writes_both_stubs_and_is_idempotent(self):
         r = run(["sh", "init.sh"], self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -74,11 +82,106 @@ class TestInit(unittest.TestCase):
         clone.mkdir()
         shutil.copy(ROOT / "init.sh", clone / "init.sh")
         shutil.copytree(ROOT / "term-profile", clone / "term-profile")
-        r = run(["sh", "init.sh"], self.home, cwd=clone)
+        r = run(["sh", "init.sh", "--shell", "all"], self.home, cwd=clone)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = run(["bash", "-c", '. "$HOME/.bashrc"; alias ll'], self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ll=", r.stdout)
+
+    def test_shell_option_limits_what_is_written(self):
+        r = run(["sh", "init.sh", "--shell", "bash"], self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.home / ".bashrc").exists())
+        self.assertFalse((self.home / ".zshrc").exists())
+        self.assertFalse(
+            (self.home / ".config/fish/conf.d").exists())
+
+    def test_unknown_shell_is_refused_before_writing(self):
+        r = run(["sh", "init.sh", "--shell", "tcsh"], self.home)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse((self.home / ".bashrc").exists())
+
+
+@unittest.skipUnless(shutil.which("zsh"), "zsh not installed")
+class TestInitZsh(InitCase):
+    def test_existing_zshrc_is_kept_and_block_appended(self):
+        (self.home / ".zshrc").write_text("# my zshrc\nexport KEEP_ME=1\n")
+        r = run(["sh", "init.sh", "--shell", "zsh"], self.home,
+                shell="/bin/zsh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("exec zsh -l", r.stdout)
+        zshrc = (self.home / ".zshrc").read_text()
+        self.assertIn("# my zshrc", zshrc)
+        self.assertIn("script term-profile", zshrc)
+        self.assertIn(str(ROOT / "term-profile" / ".zshrc"), zshrc)
+
+        # Rerun is byte-identical: no growing blank lines, no new backup.
+        r = run(["sh", "init.sh", "--shell", "zsh"], self.home,
+                shell="/bin/zsh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("unchanged", r.stdout)
+        self.assertEqual((self.home / ".zshrc").read_text(), zshrc)
+        self.assertFalse((self.home / ".zshrc.bak.1").exists())
+
+    def test_zsh_login_loads_profile_once(self):
+        (self.home / ".zshrc").write_text("export KEEP_ME=1\n")
+        run(["sh", "init.sh", "--shell", "zsh"], self.home, shell="/bin/zsh")
+        # Login+interactive reads .zprofile and .zshrc; welcome once.
+        r = run(["zsh", "-l", "-i", "-c",
+                 "echo KEEP_ME=$KEEP_ME; alias ll; command -v combine"],
+                self.home, shell="/bin/zsh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("Welcome back"), 1)
+        self.assertIn("KEEP_ME=1", r.stdout)
+        self.assertIn("ll='ls -la'", r.stdout)
+        self.assertIn("tools/shell/combine", r.stdout)
+
+    def test_sourced_from_zsh_execs_zsh(self):
+        r = run(["zsh", "-c", "alias foo=bar; . ./init.sh --shell zsh"],
+                self.home, stdin="alias ll\necho MARKER\n",
+                shell="/bin/zsh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("MARKER", r.stdout)
+        self.assertIn("ll='ls -la'", r.stdout)
+
+
+@unittest.skipUnless(shutil.which("fish"), "fish not installed")
+class TestInitFish(InitCase):
+    def test_config_fish_is_never_touched(self):
+        fish_dir = self.home / ".config" / "fish"
+        fish_dir.mkdir(parents=True)
+        config = fish_dir / "config.fish"
+        config.write_text('# distro config\nset -g fish_greeting "hi"\n')
+        r = run(["sh", "init.sh", "--shell", "fish"], self.home,
+                shell="/usr/bin/fish")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("exec fish -l", r.stdout)
+        self.assertEqual(config.read_text(),
+                         '# distro config\nset -g fish_greeting "hi"\n')
+        stub = fish_dir / "conf.d" / "script-term-profile.fish"
+        self.assertIn(str(ROOT / "term-profile" / "profile.fish"),
+                      stub.read_text())
+
+        r = run(["sh", "init.sh", "--shell", "fish"], self.home,
+                shell="/usr/bin/fish")
+        self.assertIn("unchanged", r.stdout)
+
+    def test_fish_login_loads_profile_and_stays_quiet_otherwise(self):
+        run(["sh", "init.sh", "--shell", "fish"], self.home,
+            shell="/usr/bin/fish")
+        r = run(["fish", "-l", "-i", "-c",
+                 "type ll >/dev/null; and echo ll-ok; "
+                 "type combine; functions -q mid extract; and echo fn-ok"],
+                self.home, shell="/usr/bin/fish")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ll-ok", r.stdout)
+        self.assertIn("tools/shell/combine", r.stdout)
+        self.assertIn("fn-ok", r.stdout)
+
+        # conf.d loads for non-interactive fish too; stdout stays clean.
+        r = run(["fish", "-c", "echo ok"], self.home, shell="/usr/bin/fish")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "ok")
 
 
 if __name__ == "__main__":

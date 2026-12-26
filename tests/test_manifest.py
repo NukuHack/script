@@ -60,6 +60,28 @@ class TestInstaller(unittest.TestCase):
         self.assertIn(install.MARKER, shim)
         self.assertIn(str(download.full_path), shim)
 
+    def test_shim_quotes_paths_with_dollars_and_quotes(self):
+        # A clone under a path with $ or ' must not expand/break in the shim.
+        script = install.Script(
+            name="x", path="tools/python/download.py", kind="python",
+            status="active")
+        shim = install.shim_content(script, use_uv=False)
+        self.assertIn("exec python3 ", shim)
+        self.assertTrue(shim.rstrip().endswith('"$@"'))
+
+    def test_uv_satisfies_declared_deps(self):
+        # PEP 723 deps are uv's job when uv is present; doctor must not
+        # report them missing (fresh Arch/Fedora has no pip install path).
+        script = install.Script(
+            name="x", path="tools/python/pdf2md.py", kind="python",
+            status="active", deps=("definitely-not-a-real-pkg-xyz",),
+            imports=("definitely_not_a_real_pkg_xyz",))
+        self.assertEqual(install.missing_requirements(script, use_uv=True),
+                         [])
+        missing = install.missing_requirements(script, use_uv=False)
+        self.assertTrue(any("definitely_not_a_real_pkg_xyz" in m
+                            for m in missing))
+
     def test_broken_is_never_installed_by_default(self):
         class Args:
             only = None

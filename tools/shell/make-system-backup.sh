@@ -3,6 +3,12 @@
 # system-backup.sh  v3.1
 #
 # Safer backup / restore for Fedora-family (dnf/rpm) systems.
+# Restore REFUSES to run on other distros (Arch/CachyOS included): the
+# archive carries Fedora repos, dnf lists and Fedora /etc, and applying
+# it elsewhere is a bricking path, not a migration. Backup on another
+# distro only warns -- the etc/home capture is generic, the dnf/rpm
+# inventories just come out empty. SYSTEM_BACKUP_OS_RELEASE overrides
+# the os-release path (tests/containers).
 #
 # Design principles:
 #   - Backup writes only to NEW files in the output dir (creations only).
@@ -198,13 +204,20 @@ ask_confirm_yes() {
 
 if [[ $EUID -ne 0 ]]; then
   echo "Re-executing with sudo (needs /etc/shadow, /etc writes)..." >&2
-  exec sudo --preserve-env=TERM "$0" "$@"
+  exec sudo --preserve-env=TERM,SYSTEM_BACKUP_OS_RELEASE "$0" "$@"
 fi
 
 REAL_USER="${SUDO_USER:-}"
 [[ -z "$REAL_USER" || "$REAL_USER" == "root" ]] && REAL_USER="$(logname 2>/dev/null || true)"
 [[ -z "$REAL_USER" ]] && REAL_USER="root"
 REAL_HOME="$(getent passwd "$REAL_USER" | cut -d: -f6)"
+# Login shell for toolchain captures: on a fish/zsh machine the PATH
+# setup lives in that shell's profile, not in .bash_profile.
+REAL_SHELL="$(getent passwd "$REAL_USER" | cut -d: -f7)"
+case "${REAL_SHELL##*/}" in
+  bash|zsh|fish) [[ -x "$REAL_SHELL" ]] || REAL_SHELL=/bin/bash ;;
+  *) REAL_SHELL=/bin/bash ;;
+esac
 REAL_UID="$(id -u "$REAL_USER")"
 REAL_GID="$(id -g "$REAL_USER")"
 [[ -z "$REAL_HOME" ]] && REAL_HOME="/root"
@@ -739,7 +752,7 @@ do_backup() {
   capture_as_user_shell() {
     local out="$1"; shift
     local label="$1"; shift
-    runuser -u "$REAL_USER" -- bash -lc "$1" >"$stage/lists/$out" 2>&1 \
+    runuser -u "$REAL_USER" -- "$REAL_SHELL" -lc "$1" >"$stage/lists/$out" 2>&1 \
       && log_info "  [ok]   $label" \
       || log_warn "  [warn] $label (nonzero exit / not installed)"
   }
@@ -1552,6 +1565,18 @@ trap on_exit EXIT
 # Main
 # ============================================================================
 
+# Fedora-family check from os-release ID/ID_LIKE (parsed, not sourced).
+is_fedora_family() {
+  local file="${SYSTEM_BACKUP_OS_RELEASE:-/etc/os-release}" id like
+  [[ -r "$file" ]] || return 1
+  id="$(sed -n 's/^ID=//p' "$file" | head -1 | tr -d '"')"
+  like="$(sed -n 's/^ID_LIKE=//p' "$file" | head -1 | tr -d '"')"
+  case " $id $like " in
+    *" fedora "*|*" rhel "*|*" centos "*) return 0 ;;
+  esac
+  return 1
+}
+
 main() {
   banner_logging_tip
 
@@ -1584,6 +1609,18 @@ EOF
       q|quit)    exit 0 ;;
       *) log_err "Invalid choice."; exit 1 ;;
     esac
+  fi
+
+  if ! is_fedora_family; then
+    if [[ "$mode" == "restore" ]]; then
+      log_fatal "This is not a Fedora-family system; refusing to restore."
+      log_fatal "The archive holds Fedora repos/dnf lists and /etc -- applying"
+      log_fatal "it here (Arch/CachyOS/...) would brick, not migrate."
+      log_fatal "Restore home/dotfiles manually from the archive instead."
+      exit 1
+    fi
+    log_warn "Not a Fedora-family system: backup continues, but dnf/rpm"
+    log_warn "inventories will be empty and restore will refuse this host."
   fi
 
   if [[ "$mode" == "backup" ]]; then do_backup; else do_restore; fi

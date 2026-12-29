@@ -28,8 +28,10 @@ An existing `~/.zshrc` only gains a marked block, and fish goes in
 `~/.config/fish/conf.d/` -- `config.fish` is never touched, so a
 distro config (CachyOS etc.) keeps the last word. Anything replaced
 is backed up first, unless `-f`/`--force` overwrites without backups.
-`--shell bash|zsh|fish|all` on init.sh limits or forces the set;
-`-h`/`--help` lists every option and writes nothing. Two deliberate fish non-parities: SDKMAN has no fish
+`--revert` undoes a run from those backups (after `--force` it can
+only remove the stub). `--shell bash|zsh|fish|all` on init.sh limits
+or forces the set; `-h`/`--help` lists every option and writes
+nothing. Two deliberate fish non-parities: SDKMAN has no fish
 support (not sourced there), and elte.sh's `~/tmp` symlink surgery is
 bash/zsh-only.
 

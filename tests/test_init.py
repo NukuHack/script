@@ -140,6 +140,41 @@ class TestInit(InitCase):
         self.assertFalse((self.home / ".bashrc.bak.1").exists())
         self.assertFalse((self.home / ".bash_profile.bak").exists())
 
+    def test_revert_restores_backup_and_removes_new_stubs(self):
+        (self.home / ".bashrc").write_text("# my old bashrc\n")
+        run(["sh", "init.sh", "--run", "--shell", "bash"], self.home)
+        self.assertTrue((self.home / ".bashrc.bak").exists())
+        r = run(["sh", "init.sh", "--revert", "--shell", "bash"],
+                self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.home / ".bashrc").read_text(),
+                         "# my old bashrc\n")
+        self.assertFalse((self.home / ".bashrc.bak").exists())
+        # .bash_profile had nothing before init: stub removed.
+        self.assertFalse((self.home / ".bash_profile").exists())
+        self.assertIn("exec bash -l", r.stdout)
+
+    def test_revert_after_force_only_removes_stub(self):
+        (self.home / ".bashrc").write_text("# my old bashrc\n")
+        run(["sh", "init.sh", "-f", "--shell", "bash"], self.home)
+        r = run(["sh", "init.sh", "--revert", "--shell", "bash"],
+                self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.home / ".bashrc").exists())
+        self.assertIn("no backup to restore", r.stdout)
+
+    def test_revert_skips_foreign_file_unless_force(self):
+        (self.home / ".bashrc").write_text("# not ours\n")
+        r = run(["sh", "init.sh", "--revert", "--shell", "bash"],
+                self.home)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual((self.home / ".bashrc").read_text(),
+                         "# not ours\n")
+        r = run(["sh", "init.sh", "--revert", "-f", "--shell", "bash"],
+                self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.home / ".bashrc").exists())
+
     def test_force_short_flag_and_idempotent_rerun(self):
         (self.home / ".bashrc").write_text("# my old bashrc\n")
         r = run(["sh", "init.sh", "-f", "--shell", "bash"], self.home)
@@ -184,6 +219,31 @@ class TestInitZsh(InitCase):
         self.assertIn("KEEP_ME=1", r.stdout)
         self.assertIn("ll='ls -la'", r.stdout)
         self.assertIn("tools/shell/combine", r.stdout)
+
+    def test_revert_zsh_block_exact_and_with_edits(self):
+        (self.home / ".zshrc").write_text("# my zshrc\nexport KEEP_ME=1\n")
+        run(["sh", "init.sh", "--shell", "zsh"], self.home,
+            shell="/bin/zsh")
+        r = run(["sh", "init.sh", "--revert", "--shell", "zsh"],
+                self.home, shell="/bin/zsh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.home / ".zshrc").read_text(),
+                         "# my zshrc\nexport KEEP_ME=1\n")
+        self.assertFalse((self.home / ".zshrc.bak").exists())
+        self.assertFalse((self.home / ".zprofile").exists())
+
+        # Edited after init: block stripped, edits and backup kept.
+        run(["sh", "init.sh", "--shell", "zsh"], self.home,
+            shell="/bin/zsh")
+        with open(self.home / ".zshrc", "a") as f:
+            f.write("export LATER=1\n")
+        r = run(["sh", "init.sh", "--revert", "--shell", "zsh"],
+                self.home, shell="/bin/zsh")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        zshrc = (self.home / ".zshrc").read_text()
+        self.assertIn("export LATER=1", zshrc)
+        self.assertNotIn("script term-profile", zshrc)
+        self.assertTrue((self.home / ".zshrc.bak").exists())
 
     def test_sourced_from_zsh_execs_zsh(self):
         r = run(["zsh", "-c", "alias foo=bar; . ./init.sh --shell zsh"],

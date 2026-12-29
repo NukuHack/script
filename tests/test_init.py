@@ -101,6 +101,43 @@ class TestInit(InitCase):
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.home / ".bashrc").exists())
 
+    def test_help_writes_nothing(self):
+        for flag in ("-h", "--help"):
+            r = run(["sh", "init.sh", flag], self.home)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("--force", r.stdout)
+            self.assertIn("--shell", r.stdout)
+            self.assertFalse((self.home / ".bashrc").exists())
+
+    def test_unknown_option_is_refused_before_writing(self):
+        r = run(["sh", "init.sh", "--bogus"], self.home)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("-h", r.stderr)
+        self.assertFalse((self.home / ".bashrc").exists())
+
+    def test_force_overwrites_without_backups(self):
+        (self.home / ".bashrc").write_text("# my old bashrc\n")
+        (self.home / ".bashrc.bak").write_text("# older backup\n")
+        r = run(["sh", "init.sh", "--force", "--shell", "bash"],
+                self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("term-profile", (self.home / ".bashrc").read_text())
+        # No new backup; the pre-existing one is untouched.
+        self.assertEqual((self.home / ".bashrc.bak").read_text(),
+                         "# older backup\n")
+        self.assertFalse((self.home / ".bashrc.bak.1").exists())
+        self.assertFalse((self.home / ".bash_profile.bak").exists())
+
+    def test_force_short_flag_and_idempotent_rerun(self):
+        (self.home / ".bashrc").write_text("# my old bashrc\n")
+        r = run(["sh", "init.sh", "-f", "--shell", "bash"], self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.home / ".bashrc.bak").exists())
+        r = run(["sh", "init.sh", "-f", "--shell", "bash"], self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("unchanged", r.stdout)
+        self.assertFalse((self.home / ".bashrc.bak").exists())
+
 
 @unittest.skipUnless(shutil.which("zsh"), "zsh not installed")
 class TestInitZsh(InitCase):

@@ -25,8 +25,9 @@ The profile works in bash, zsh and fish, wherever the repo is cloned.
 An existing `~/.zshrc` only gains a marked block, and fish goes in
 `~/.config/fish/conf.d/` -- `config.fish` is never touched, so a
 distro config (CachyOS etc.) keeps the last word. Anything replaced
-is backed up first. `--shell bash|zsh|fish|all` on init.sh limits or
-forces the set. Two deliberate fish non-parities: SDKMAN has no fish
+is backed up first, unless `-f`/`--force` overwrites without backups.
+`--shell bash|zsh|fish|all` on init.sh limits or forces the set;
+`-h`/`--help` lists every option and writes nothing. Two deliberate fish non-parities: SDKMAN has no fish
 support (not sourced there), and elte.sh's `~/tmp` symlink surgery is
 bash/zsh-only.
 

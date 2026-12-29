@@ -29,8 +29,10 @@
 #   fish  ~/.config/fish/conf.d/script-term-profile.fish stub ->
 #         term-profile/profile.fish; config.fish is never touched, so a
 #         curated distro config (CachyOS etc.) keeps the last word
-# Anything replaced is backed up first (.bak, .bak.1, ...). Rerunning is
-# idempotent; rerunning after moving the clone updates the paths.
+# Anything replaced is backed up first (.bak, .bak.1, ...), unless
+# --force/-f is given, which overwrites without making backups.
+# Rerunning is idempotent; rerunning after moving the clone updates
+# the paths. -h/--help prints the options and writes nothing.
 
 # Sourced or executed, and from which shell?
 _init_sourced=0
@@ -56,19 +58,36 @@ fi
 
 _init_usage() {
     cat <<'EOF'
-usage: . ./init.sh [--no-exec] [--clean] [--shell bash|zsh|fish|all]
-       sh init.sh  [--no-exec] [--clean] [--shell bash|zsh|fish|all]
+init.sh -- bootstrap the script term-profile on this machine
 
-Writes term-profile stubs for bash (always), and for zsh/fish when they
-are installed or already configured; --shell limits or forces the set.
-Existing files are backed up, an existing ~/.zshrc only gains a marked
-block, and ~/.config/fish/config.fish is never touched.
-Sourced mode (bash/zsh) then replaces this shell with a clean login
-shell. In fish, run `sh init.sh` and then `exec fish -l` -- fish cannot
-source this file, it is sh syntax.
-  --no-exec   write the stubs only
-  --clean     scrub the environment on exec (session vars whitelisted;
-              sourced bash/zsh only)
+usage:
+  . ./init.sh [options]    from bash or zsh (then execs a clean
+                           login shell of the same kind)
+  sh init.sh  [options]    from fish, then: exec fish -l
+                           (fish cannot source sh syntax)
+
+Writes stubs pointing at term-profile/ for bash (always), plus zsh
+and fish when they are installed or already configured. An existing
+~/.zshrc only gains a marked block, and ~/.config/fish/config.fish
+is never touched, so a distro config keeps the last word. Anything
+replaced is backed up first (.bak, .bak.1, ...). Rerunning is
+idempotent; rerun after moving the clone to update the paths.
+
+options:
+  -h, --help            show this help and exit (writes nothing)
+  -f, --force           overwrite without making backups
+      --shell SHELL     only write stubs for SHELL:
+                        bash, zsh, fish, or all (all three,
+                        installed or not)
+      --no-exec         write the stubs only, keep this shell
+      --clean           scrub the environment on exec, keeping only
+                        whitelisted session vars (DISPLAY, SSH_*,
+                        TERM, ...); sourced bash/zsh only
+
+examples:
+  . ./init.sh                  normal bootstrap from bash/zsh
+  sh init.sh --shell fish      fish stub only, from fish
+  . ./init.sh -f --no-exec     rewrite stubs, no backups, no exec
 EOF
 }
 
@@ -157,35 +176,44 @@ fi
 EOF
 }
 
-# Install $_init_tmp as $1: no-op if identical, back up what was there.
+# Install $_init_tmp as $1: no-op if identical, back up what was there
+# (unless --force: overwrite it, no backup).
 _init_install_tmp() {
     _init_dest=$1
     if [ -f "$_init_dest" ] && command -v cmp >/dev/null 2>&1 &&
         cmp -s -- "$_init_tmp" "$_init_dest"; then
         rm -f -- "$_init_tmp"
-        echo "unchanged $_init_dest"
+        echo "  unchanged  $_init_dest"
         return 0
     fi
     if [ -e "$_init_dest" ] || [ -L "$_init_dest" ]; then
-        _init_bak=$_init_dest.bak
-        _init_n=1
-        while [ -e "$_init_bak" ] || [ -L "$_init_bak" ]; do
-            _init_bak=$_init_dest.bak.$_init_n
-            _init_n=$((_init_n + 1))
-        done
-        if ! mv -- "$_init_dest" "$_init_bak"; then
-            rm -f -- "$_init_tmp"
-            echo "init.sh: cannot back up $_init_dest" >&2
-            return 1
+        if [ "${_init_force:-0}" -eq 1 ]; then
+            if ! rm -f -- "$_init_dest"; then
+                rm -f -- "$_init_tmp"
+                echo "init.sh: cannot overwrite $_init_dest" >&2
+                return 1
+            fi
+        else
+            _init_bak=$_init_dest.bak
+            _init_n=1
+            while [ -e "$_init_bak" ] || [ -L "$_init_bak" ]; do
+                _init_bak=$_init_dest.bak.$_init_n
+                _init_n=$((_init_n + 1))
+            done
+            if ! mv -- "$_init_dest" "$_init_bak"; then
+                rm -f -- "$_init_tmp"
+                echo "init.sh: cannot back up $_init_dest" >&2
+                return 1
+            fi
+            echo "  backed up  $_init_dest -> $_init_bak"
         fi
-        echo "backed up $_init_dest -> $_init_bak"
     fi
     if ! mv -- "$_init_tmp" "$_init_dest"; then
         echo "init.sh: cannot write $_init_dest" >&2
         return 1
     fi
     chmod 644 -- "$_init_dest" 2>/dev/null || :
-    echo "wrote $_init_dest"
+    echo "  wrote      $_init_dest"
 }
 
 # _init_write_stub DEST GENERATOR -- write a generated stub file.
@@ -239,11 +267,13 @@ _init_ensure_zsh() {
 _init_main() {
     _init_exec=1
     _init_clean=0
+    _init_force=0
     _init_shell=
     while [ $# -gt 0 ]; do
         case $1 in
             --no-exec) _init_exec=0 ;;
             --clean) _init_clean=1 ;;
+            -f | --force) _init_force=1 ;;
             --shell)
                 shift
                 if [ $# -eq 0 ]; then
@@ -258,8 +288,7 @@ _init_main() {
                 return 0
                 ;;
             *)
-                echo "init.sh: unknown option: $1" >&2
-                _init_usage >&2
+                echo "init.sh: unknown option: $1 (try -h)" >&2
                 return 2
                 ;;
         esac
@@ -367,6 +396,13 @@ _init_main() {
     _init_esc_fish=$(printf %s "$_init_repo/term-profile/profile.fish" |
         sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")
 
+    _init_shells=
+    [ "$_init_do_bash" -eq 1 ] && _init_shells="$_init_shells bash"
+    [ "$_init_do_zsh" -eq 1 ] && _init_shells="$_init_shells zsh"
+    [ "$_init_do_fish" -eq 1 ] && _init_shells="$_init_shells fish"
+    echo "term-profile bootstrap: $_init_repo"
+    echo "shells:${_init_shells}$([ "$_init_force" -eq 1 ] && echo '  (--force: no backups)')"
+
     if [ "$_init_do_bash" -eq 1 ]; then
         _init_write_stub "$HOME/.bashrc" _init_stub_bash || return 1
         _init_write_stub "$HOME/.bash_profile" _init_stub_bash || return 1
@@ -442,7 +478,8 @@ if [ "$_init_sourced" -eq 1 ]; then
     eval "unset -f _init_usage _init_dirname _init_repo_dir _init_stub_bash \
         _init_stub_zsh _init_stub_fish _init_zsh_block _init_install_tmp \
         _init_write_stub _init_ensure_zsh _init_main; \
-        unset _init_sourced _init_rc _init_exec _init_clean _init_shell \
+        unset _init_sourced _init_rc _init_exec _init_clean _init_force \
+        _init_shell _init_shells \
         _init_self _init_from _init_ctx _init_self_dir _init_zero_dir \
         _init_repo _init_login _init_do_bash _init_do_zsh _init_do_fish \
         _init_target _init_fish_dest _init_esc_bash _init_esc_zsh \

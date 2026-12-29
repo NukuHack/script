@@ -42,6 +42,9 @@ fi
 alias cls='clear'
 alias cla='clear && ls -A'
 alias sudo='sudo '
+# Raw backlight value, e.g. brightness-set 1200 (dim-room step 2;
+# ~900 is step 1, below that the panel does not get dimmer).
+alias brightness-set='brightnessctl set'
 
 alias ls='ls --color=auto'
 alias ll='ls -la'

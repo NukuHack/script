@@ -3,8 +3,9 @@
 #
 #   git clone https://github.com/NukuHack/script.git ~/Desktop/script
 #   cd ~/Desktop/script
-#   . ./init.sh            # from bash or zsh
-#   sh init.sh             # from fish (fish cannot source sh syntax;
+#   . ./init.sh            # no arguments: prints usage, changes nothing
+#   . ./init.sh --run      # from bash or zsh, after reading the usage
+#   sh init.sh --run       # from fish (fish cannot source sh syntax;
 #                          # sourcing this file in fish just errors)
 #
 # Sourcing matters: a child process (sh init.sh) cannot change its parent
@@ -32,7 +33,8 @@
 # Anything replaced is backed up first (.bak, .bak.1, ...), unless
 # --force/-f is given, which overwrites without making backups.
 # Rerunning is idempotent; rerunning after moving the clone updates
-# the paths. -h/--help prints the options and writes nothing.
+# the paths. No arguments (or -h/--help) prints the usage and writes
+# nothing: reading it first is the gate before any file changes.
 
 # Sourced or executed, and from which shell?
 _init_sourced=0
@@ -61,9 +63,10 @@ _init_usage() {
 init.sh -- bootstrap the script term-profile on this machine
 
 usage:
-  . ./init.sh [options]    from bash or zsh (then execs a clean
+  . ./init.sh              no arguments: this help, nothing written
+  . ./init.sh --run        from bash or zsh (then execs a clean
                            login shell of the same kind)
-  sh init.sh  [options]    from fish, then: exec fish -l
+  sh init.sh  --run        from fish, then: exec fish -l
                            (fish cannot source sh syntax)
 
 Writes stubs pointing at term-profile/ for bash (always), plus zsh
@@ -74,7 +77,10 @@ replaced is backed up first (.bak, .bak.1, ...). Rerunning is
 idempotent; rerun after moving the clone to update the paths.
 
 options:
-  -h, --help            show this help and exit (writes nothing)
+  -h, --help            show this help and exit (writes nothing;
+                        same as running with no arguments)
+      --run             actually write the stubs (any other
+                        writing option below implies it)
   -f, --force           overwrite without making backups
       --shell SHELL     only write stubs for SHELL:
                         bash, zsh, fish, or all (all three,
@@ -85,7 +91,9 @@ options:
                         TERM, ...); sourced bash/zsh only
 
 examples:
-  . ./init.sh                  normal bootstrap from bash/zsh
+  . ./init.sh                  read this first, changes nothing
+  . ./init.sh --run            normal bootstrap from bash/zsh
+  sh init.sh --run             normal bootstrap from fish
   sh init.sh --shell fish      fish stub only, from fish
   . ./init.sh -f --no-exec     rewrite stubs, no backups, no exec
 EOF
@@ -265,12 +273,19 @@ _init_ensure_zsh() {
 }
 
 _init_main() {
+    # No arguments = help. Nobody changes files on this system
+    # without having had the usage in front of them first.
+    if [ $# -eq 0 ]; then
+        _init_usage
+        return 0
+    fi
     _init_exec=1
     _init_clean=0
     _init_force=0
     _init_shell=
     while [ $# -gt 0 ]; do
         case $1 in
+            --run) ;;
             --no-exec) _init_exec=0 ;;
             --clean) _init_clean=1 ;;
             -f | --force) _init_force=1 ;;
@@ -431,7 +446,7 @@ _init_main() {
             echo "    exec $_init_target -l"
         fi
         if [ "$_init_target" != fish ]; then
-            echo "(next time: . ./init.sh does it in one step)"
+            echo "(next time: . ./init.sh --run does it in one step)"
         fi
         return 0
     fi

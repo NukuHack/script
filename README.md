@@ -9,12 +9,14 @@
 ```sh
 git clone https://github.com/NukuHack/script.git
 cd script
-. ./init.sh                  # from bash or zsh: shell profile first, no
+. ./init.sh                  # no arguments: prints usage, changes
+                             # nothing -- read it before any file change
+. ./init.sh --run            # from bash or zsh: shell profile first, no
                              # python needed. Writes stubs pointing at
                              # term-profile/ for bash, plus zsh/fish when
                              # installed, then execs a clean login shell
                              # (old session gone)
-sh init.sh                   # from fish instead (fish cannot source sh),
+sh init.sh --run             # from fish instead (fish cannot source sh),
                              # then: exec fish -l
 python3 install.py list      # what is in here, and what's alive
 python3 install.py doctor    # what would actually run on this machine

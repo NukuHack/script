@@ -33,7 +33,7 @@ class InitCase(unittest.TestCase):
 
 class TestInit(InitCase):
     def test_executed_writes_both_stubs_and_is_idempotent(self):
-        r = run(["sh", "init.sh"], self.home)
+        r = run(["sh", "init.sh", "--run"], self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
         bashrc = (self.home / ".bashrc").read_text()
         profile = (self.home / ".bash_profile").read_text()
@@ -41,7 +41,7 @@ class TestInit(InitCase):
         self.assertIn(str(ROOT / "term-profile" / ".bashrc"), bashrc)
         self.assertIn("exec bash -l", r.stdout)
 
-        r = run(["sh", "init.sh"], self.home)
+        r = run(["sh", "init.sh", "--run"], self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("unchanged", r.stdout)
         self.assertFalse((self.home / ".bashrc.bak").exists())
@@ -49,7 +49,7 @@ class TestInit(InitCase):
     def test_existing_files_are_backed_up_not_clobbered(self):
         (self.home / ".bashrc").write_text("# my old bashrc\n")
         (self.home / ".bashrc.bak").write_text("# older backup\n")
-        r = run(["sh", "init.sh"], self.home)
+        r = run(["sh", "init.sh", "--run"], self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.home / ".bashrc.bak").read_text(),
                          "# older backup\n")
@@ -59,7 +59,7 @@ class TestInit(InitCase):
     def test_sourced_replaces_shell_and_drops_old_aliases(self):
         # The exec'd login bash reads the rest of stdin; the alias defined
         # before sourcing must not survive into it.
-        r = run(["bash", "-c", "alias foo=bar; . ./init.sh"], self.home,
+        r = run(["bash", "-c", "alias foo=bar; . ./init.sh --run"], self.home,
                 stdin="alias foo\necho MARKER\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("MARKER", r.stdout)
@@ -68,7 +68,7 @@ class TestInit(InitCase):
 
     def test_profile_is_quiet_non_interactively(self):
         # sshd-invoked shells read .bashrc too; stdout must stay clean.
-        run(["sh", "init.sh"], self.home)
+        run(["sh", "init.sh", "--run"], self.home)
         r = run(["bash", "-c", '. "$HOME/.bashrc"; alias ll; echo ok'],
                 self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -99,6 +99,18 @@ class TestInit(InitCase):
     def test_unknown_shell_is_refused_before_writing(self):
         r = run(["sh", "init.sh", "--shell", "tcsh"], self.home)
         self.assertEqual(r.returncode, 2)
+        self.assertFalse((self.home / ".bashrc").exists())
+
+    def test_no_args_is_help_and_writes_nothing(self):
+        # The gate: usage first, file changes only with an argument.
+        r = run(["sh", "init.sh"], self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--run", r.stdout)
+        self.assertFalse((self.home / ".bashrc").exists())
+        # Sourced with no args: help, no exec, shell survives.
+        r = run(["bash", "-c", ". ./init.sh; echo SURVIVED"], self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("SURVIVED", r.stdout)
         self.assertFalse((self.home / ".bashrc").exists())
 
     def test_help_writes_nothing(self):

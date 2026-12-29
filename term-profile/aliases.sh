@@ -45,6 +45,9 @@ alias sudo='sudo '
 # Raw backlight value, e.g. brightness-set 1200 (dim-room step 2;
 # ~900 is step 1, below that the panel does not get dimmer).
 alias brightness-set='brightnessctl set'
+# Capture Android logcat to /tmp, not ~. Session must be running;
+# Ctrl-C stops, next run overwrites the previous capture.
+alias waydroid-logcat='sudo waydroid logcat > /tmp/waydroid-logcat.txt'
 
 alias ls='ls --color=auto'
 alias ll='ls -la'
